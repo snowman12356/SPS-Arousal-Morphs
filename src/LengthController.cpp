@@ -254,7 +254,9 @@ void LengthController::Tick(std::uint64_t generation)
         (settings.sceneMode == kSceneAlwaysExtended ||
             (settings.sceneMode == kSceneFollowRole &&
                 (!sps_.HasSceneRole() ||
-                    sps_.ReadPlayerSceneRole() == SPS::API::SceneRole::Penetrating)));
+                    sps_.ReadPlayerSceneRole() == SPS::API::SceneRole::Penetrating ||
+                    // Classic SexLab reports no role at all: hold full, as with older SPS.
+                    sps_.IsRoleUnsupported(SPS::API::kPlayerFormID))));
     float arousalTarget = kFullyRetracted;
     if (arousal >= settings.fullyExtendedArousal) {
         arousalTarget = kFullyExtended;

@@ -43,6 +43,7 @@ private:
         bool sceneKnown{ false };
         bool inScene{ false };
         SPS::API::SceneRole role{ SPS::API::SceneRole::Unknown };
+        bool roleUnsupported{ false };
         float currentExtension{ 0.0F };
         float targetExtension{ 0.0F };
         std::optional<float> preSceneTarget;

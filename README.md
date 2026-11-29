@@ -93,7 +93,9 @@ SceneMode`), for the player and for NPCs:
   the sliders are held at `ExtendedValue` only while SPS reports that actor as
   penetrating; while receiving, or while SPS has not identified a role, they stay
   at the length the arousal curve gave just before the scene started. With older
-  SPS, every scene holds `ExtendedValue`.
+  SPS, every scene holds `ExtendedValue`. The same applies in classic SexLab
+  scenes when SPS reports that the framework gives no role (needs an SPS that sets
+  that flag).
 - **Always fully extended** (`SceneMode=1`): `ExtendedValue` for the whole scene.
 - **Keep the length from before the scene** (`SceneMode=2`): the length never
   changes during a scene.

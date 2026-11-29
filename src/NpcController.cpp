@@ -144,6 +144,7 @@ void NpcController::Process(const NpcSetting& npc, float elapsed, Clock::time_po
         state.hasArousal = false;
         state.sceneKnown = false;
         state.role = SPS::API::SceneRole::Unknown;
+        state.roleUnsupported = false;
         Publish(key, state, "Not loaded nearby");
         return;
     }
@@ -173,6 +174,7 @@ void NpcController::Process(const NpcSetting& npc, float elapsed, Clock::time_po
         } else if (!state.inScene) {
             state.role = SPS::API::SceneRole::Unknown;
         }
+        state.roleUnsupported = state.inScene && sps_.IsRoleUnsupported(state.formID);
     }
 
     const bool inScene = state.sceneKnown && state.inScene;
@@ -194,7 +196,8 @@ void NpcController::Process(const NpcSetting& npc, float elapsed, Clock::time_po
     const bool sceneHoldsFull = inScene &&
         (sceneMode_ == kSceneAlwaysExtended ||
             (sceneMode_ == kSceneFollowRole &&
-                (!sps_.HasActorSceneRole() || state.role == SPS::API::SceneRole::Penetrating)));
+                (!sps_.HasActorSceneRole() || state.role == SPS::API::SceneRole::Penetrating ||
+                    state.roleUnsupported)));
     if (inScene && !sceneHoldsFull && !state.hasArousal && !state.preSceneTarget) {
         Publish(key, state, "Waiting for arousal from SPS");
         return;

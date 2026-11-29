@@ -114,6 +114,19 @@ SPS::API::Result SPSBridge::ReadActorSceneRole(std::uint32_t formID, SPS::API::S
     return apiV5_ ? apiV5_->GetAnyActorSceneRole(formID, &role) : SPS::API::Result::NotReady;
 }
 
+bool SPSBridge::IsRoleUnsupported(std::uint32_t formID) const
+{
+    if (!apiV5_ || !apiV5_->GetActorState) {
+        return false;
+    }
+    SPS::API::ActorStateSnapshot snapshot;
+    if (apiV5_->GetActorState(formID, &snapshot) != SPS::API::Result::Success) {
+        return false;
+    }
+    return (snapshot.validFlags & SPS::API::kStateSceneValid) != 0 &&
+        (snapshot.validFlags & SPS::API::kStateRoleUnsupported) != 0;
+}
+
 SPS::API::SceneRole SPSBridge::ReadPlayerSceneRole() const
 {
     auto role = SPS::API::SceneRole::Unknown;

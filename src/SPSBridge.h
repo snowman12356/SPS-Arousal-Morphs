@@ -20,6 +20,11 @@ public:
     // NPC returns NotReady while SPS asks the scene framework.
     [[nodiscard]] bool HasActorSceneRole() const { return apiV5_ != nullptr; }
     SPS::API::Result ReadActorSceneRole(std::uint32_t formID, SPS::API::SceneRole& role) const;
+    // True when SPS says this actor's scene framework cannot report a role at
+    // all (classic SexLab with no Accurate Penetration role). Needs the V5
+    // GetActorState flag; false with an SPS that does not set it, and for a
+    // role that is merely not known yet. Game thread only.
+    [[nodiscard]] bool IsRoleUnsupported(std::uint32_t formID) const;
     // V4: arousal/scene notifications for the player, on the game thread.
     bool RegisterActorEvents(SPS::API::ActorEventCallback callback, void* userData);
     // V3 per-actor reads. Game thread only. Optional: the player does not need them.

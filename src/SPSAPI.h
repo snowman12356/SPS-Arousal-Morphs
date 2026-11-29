@@ -258,8 +258,10 @@ struct ActorEvent {
 
 // GetActorSceneRole: the player's role in the current scene, or Unknown when no
 // scene is active, the scene framework has not reported a role yet, or the role
-// could not be identified. Sources, in order: OStim, SexLab, then Accurate
-// Penetration. Works without Accurate Penetration. Success is returned whenever
+// could not be identified. Sources, in order: OStim, SexLab P+, then Accurate
+// Penetration. Works without Accurate Penetration. The original (classic) SexLab
+// Framework gives no role, so with it the role comes from Accurate Penetration
+// when that is installed, and is otherwise Unknown. Success is returned whenever
 // the call itself worked, including for Unknown.
 //
 // RequestRiseHold: ask SPS to delay the CBPC rise that arousal alone would
@@ -329,6 +331,14 @@ inline constexpr std::uint32_t kStatePhysicsValid = 1u << 0;
 inline constexpr std::uint32_t kStateArousalValid = 1u << 1;
 inline constexpr std::uint32_t kStateSceneValid = 1u << 2;
 inline constexpr std::uint32_t kStateRoleValid = 1u << 3;
+// Additive V5 bit, ignored by consumers that do not know it. Set (with kStateSceneValid)
+// when the actor is in a scene whose framework cannot report a role at all: the
+// original (classic) SexLab Framework with no Accurate Penetration role, and no
+// OStim installed. `role` is then Unknown for the whole scene, so a consumer should
+// treat it like an older SPS with no role information instead of waiting for a role.
+// It is never set while SexLab P+, OStim or Accurate Penetration can report one, so
+// a role that is merely not identified yet is still just Unknown without this bit.
+inline constexpr std::uint32_t kStateRoleUnsupported = 1u << 4;
 
 struct ActorStateSnapshot {
     std::uint32_t apiVersion{ kVersionV5 };
