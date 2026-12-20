@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(SPSArousalMorphs VERSION 1.3.3 LANGUAGES CXX)
+project(SPSArousalMorphs VERSION 1.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,6 +60,10 @@ message(STATUS "SKSE Menu Framework header: ${SKSE_MENU_FRAMEWORK_INCLUDE_DIR}/S
 add_commonlibsse_plugin(${PROJECT_NAME}
   AUTHOR "snowman12356"
   SOURCES
+    src/ClassicMenu.cpp
+    src/ClassicMenu.h
+    src/Concealment.cpp
+    src/Concealment.h
     src/DebugMenu.cpp
     src/DebugMenu.h
     src/LengthController.cpp
@@ -69,15 +73,32 @@ add_commonlibsse_plugin(${PROJECT_NAME}
     src/NpcController.cpp
     src/NpcController.h
     src/PCH.h
+    src/Presets.cpp
+    src/Presets.h
     src/SKEEAPI.h
     src/SPSAPI.h
     src/SPSBridge.cpp
     src/SPSBridge.h
     src/Settings.cpp
     src/Settings.h
+    src/menu/Catalog.cpp
+    src/menu/Catalog.h
+    src/menu/EditPages.cpp
+    src/menu/Framework.h
+    src/menu/FrameworkExports.h
+    src/menu/MenuPrefs.cpp
+    src/menu/MenuPrefs.h
+    src/menu/PageHelpers.h
+    src/menu/Panel.cpp
+    src/menu/PresetPage.cpp
+    src/menu/Theme.cpp
+    src/menu/Theme.h
+    src/menu/Widgets.cpp
+    src/menu/Widgets.h
     src/plugin.cpp)
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
   "${SKSE_MENU_FRAMEWORK_INCLUDE_DIR}")
 if(TARGET SimpleIni::SimpleIni)

@@ -37,7 +37,9 @@ struct InterfaceExchangeMessage {
 
 class IBodyMorphInterface : public IPluginInterface {
 public:
-    static constexpr skee_u32 kCurrentPluginVersion = 5;
+    // V4 is RaceMenu for Skyrim 1.5.97. V5 only adds AddMorphShapeCallback at the
+    // end, which this addon does not use; never call it without checking for V5.
+    static constexpr skee_u32 kMinimumPluginVersion = 4;
 
     class MorphKeyVisitor {
     public:

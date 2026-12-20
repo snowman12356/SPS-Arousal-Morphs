@@ -17,6 +17,10 @@ constexpr std::uint32_t kFirstRuntimeFormID = 0xFF000000;
 // SKSE cosave: unique plugin ID, record type and version.
 constexpr std::uint32_t kRuntimeNpcRecord = 'RNPC';
 constexpr std::uint32_t kRuntimeNpcVersion = 1;
+// Bulge settings of those NPCs. A record of its own, so an older DLL skips it
+// and still reads the NPCs.
+constexpr std::uint32_t kRuntimeBulgeRecord = 'RNBG';
+constexpr std::uint32_t kRuntimeBulgeVersion = 1;
 constexpr std::uint32_t kMaximumCosaveString = 256;
 
 // SimpleIni parses with strtod, which accepts "nan"; std::clamp passes NaN through.
@@ -66,6 +70,81 @@ void NormalizeMorphs(std::vector<MorphSetting>& morphs)
     morphs = std::move(normalized);
 }
 
+void NormalizeBulge(BulgeSetting& bulge)
+{
+    const BulgeSetting defaults;
+    bulge.name = Trim(std::move(bulge.name));
+    if (bulge.name.empty()) {
+        bulge.name = defaults.name;
+    }
+    bulge.softValue = std::clamp(Finite(bulge.softValue, defaults.softValue), -3.0F, 3.0F);
+    bulge.erectValue = std::clamp(Finite(bulge.erectValue, defaults.erectValue), -3.0F, 3.0F);
+}
+
+void LoadBulge(CSimpleIniA& ini, const char* section, const std::string& prefix, BulgeSetting& bulge)
+{
+    bulge.enabled = ini.GetBoolValue(section, (prefix + "Enabled").c_str(), bulge.enabled);
+    bulge.name = ini.GetValue(section, (prefix + "Name").c_str(), bulge.name.c_str());
+    bulge.softValue = static_cast<float>(
+        ini.GetDoubleValue(section, (prefix + "SoftValue").c_str(), bulge.softValue));
+    bulge.erectValue = static_cast<float>(
+        ini.GetDoubleValue(section, (prefix + "ErectValue").c_str(), bulge.erectValue));
+}
+
+void SaveBulge(CSimpleIniA& ini, const char* section, const std::string& prefix, const BulgeSetting& bulge)
+{
+    ini.SetBoolValue(section, (prefix + "Enabled").c_str(), bulge.enabled);
+    ini.SetValue(section, (prefix + "Name").c_str(), bulge.name.c_str());
+    ini.SetDoubleValue(section, (prefix + "SoftValue").c_str(), bulge.softValue);
+    ini.SetDoubleValue(section, (prefix + "ErectValue").c_str(), bulge.erectValue);
+}
+
+void NormalizePresets(PresetPair& pair)
+{
+    pair.soft = Trim(std::move(pair.soft));
+    pair.erect = Trim(std::move(pair.erect));
+    std::vector<std::string> ignored;
+    std::unordered_set<std::string> seen;
+    for (auto& name : pair.ignored) {
+        name = Trim(std::move(name));
+        if (!name.empty() && seen.insert(name).second && ignored.size() < kMaximumIgnoredSliders) {
+            ignored.push_back(std::move(name));
+        }
+    }
+    pair.ignored = std::move(ignored);
+}
+
+// prefix "" for [Presets], "Preset" for an NPC section.
+void LoadPresets(CSimpleIniA& ini, const char* section, const std::string& prefix, PresetPair& pair)
+{
+    pair.enabled = ini.GetBoolValue(section, (prefix + "Enabled").c_str(), pair.enabled);
+    pair.soft = ini.GetValue(section, (prefix + "Soft").c_str(), pair.soft.c_str());
+    pair.erect = ini.GetValue(section, (prefix + "Erect").c_str(), pair.erect.c_str());
+    pair.replaceList = ini.GetBoolValue(section, (prefix + "ReplaceList").c_str(), pair.replaceList);
+    const auto count = std::clamp<long>(ini.GetLongValue(section, (prefix + "IgnoreCount").c_str(), 0), 0,
+        static_cast<long>(kMaximumIgnoredSliders));
+    pair.ignored.clear();
+    for (long index = 1; index <= count; ++index) {
+        pair.ignored.emplace_back(ini.GetValue(section, std::format("{}Ignore{}", prefix, index).c_str(), ""));
+    }
+}
+
+void SavePresets(CSimpleIniA& ini, const char* section, const std::string& prefix, const PresetPair& pair)
+{
+    // An NPC that never used presets keeps its section as it was.
+    if (!prefix.empty() && pair == PresetPair{}) {
+        return;
+    }
+    ini.SetBoolValue(section, (prefix + "Enabled").c_str(), pair.enabled);
+    ini.SetValue(section, (prefix + "Soft").c_str(), pair.soft.c_str());
+    ini.SetValue(section, (prefix + "Erect").c_str(), pair.erect.c_str());
+    ini.SetBoolValue(section, (prefix + "ReplaceList").c_str(), pair.replaceList);
+    ini.SetLongValue(section, (prefix + "IgnoreCount").c_str(), static_cast<long>(pair.ignored.size()));
+    for (std::size_t index = 0; index < pair.ignored.size(); ++index) {
+        ini.SetValue(section, std::format("{}Ignore{}", prefix, index + 1).c_str(), pair.ignored[index].c_str());
+    }
+}
+
 void LoadMorphs(CSimpleIniA& ini, const std::string& prefix, long count, std::vector<MorphSetting>& morphs)
 {
     morphs.clear();
@@ -79,6 +158,7 @@ void LoadMorphs(CSimpleIniA& ini, const std::string& prefix, long count, std::ve
         morph.extendedValue = static_cast<float>(
             ini.GetDoubleValue(section.c_str(), "ExtendedValue", morph.extendedValue));
         morph.enabled = ini.GetBoolValue(section.c_str(), "Enabled", morph.enabled);
+        morph.overridesPresets = ini.GetBoolValue(section.c_str(), "OverridePresets", morph.overridesPresets);
         morphs.push_back(std::move(morph));
     }
 }
@@ -90,10 +170,46 @@ void SaveMorphs(CSimpleIniA& ini, const std::string& prefix, const std::vector<M
         const auto& morph = morphs[index];
         ini.SetValue(section.c_str(), "Name", morph.name.c_str());
         ini.SetBoolValue(section.c_str(), "Enabled", morph.enabled);
+        ini.SetBoolValue(section.c_str(), "OverridePresets", morph.overridesPresets);
         ini.SetDoubleValue(section.c_str(), "RetractedValue", morph.retractedValue);
         ini.SetDoubleValue(section.c_str(), "ExtendedValue", morph.extendedValue);
     }
 }
+}
+
+std::vector<MorphSetting> EffectiveMorphs(const std::vector<MorphSetting>& morphs,
+    const std::vector<MorphSetting>& presetMorphs, bool replaceList, const BulgeSetting& bulge, bool concealed)
+{
+    auto result = morphs;
+    // Only while the presets move something, so a missing preset does not leave
+    // the body with nothing driving it. Disabled entries stay in the result: the
+    // writer clears what the list added before.
+    if (replaceList && !presetMorphs.empty()) {
+        for (auto& morph : result) {
+            morph.enabled = morph.enabled && morph.overridesPresets;
+        }
+    }
+    // A slider switched on in the list wins over the same slider from the
+    // presets. One that is off leaves it to the presets.
+    for (const auto& preset : presetMorphs) {
+        const auto samePreset = [&preset](const MorphSetting& morph) {
+            return _stricmp(morph.name.c_str(), preset.name.c_str()) == 0;
+        };
+        if (std::none_of(result.begin(), result.end(), [&samePreset](const MorphSetting& morph) {
+                return morph.enabled && samePreset(morph);
+            })) {
+            std::erase_if(result, samePreset);
+            result.push_back(preset);
+        }
+    }
+    if (bulge.enabled) {
+        // RaceMenu compares morph names without case.
+        std::erase_if(result, [&bulge](const MorphSetting& morph) {
+            return _stricmp(morph.name.c_str(), bulge.name.c_str()) == 0;
+        });
+        result.push_back({ bulge.name, bulge.softValue, bulge.erectValue, concealed });
+    }
+    return result;
 }
 
 Settings SettingsStore::Normalize(Settings value)
@@ -101,6 +217,8 @@ Settings SettingsStore::Normalize(Settings value)
     NormalizeTiming(value.startGrowingArousal, value.fullyExtendedArousal,
         value.extensionSeconds, value.retractionSeconds);
     NormalizeMorphs(value.morphs);
+    NormalizeBulge(value.bulge);
+    NormalizePresets(value.presets);
 
     std::vector<NpcSetting> npcs;
     std::unordered_set<std::string> keys;
@@ -123,6 +241,12 @@ Settings SettingsStore::Normalize(Settings value)
         NormalizeTiming(npc.startGrowingArousal, npc.fullyExtendedArousal,
             npc.extensionSeconds, npc.retractionSeconds);
         NormalizeMorphs(npc.morphs);
+        NormalizeBulge(npc.bulge);
+        if (npc.runtime) {
+            npc.presets = {};
+        } else {
+            NormalizePresets(npc.presets);
+        }
         npcs.push_back(std::move(npc));
         if (npcs.size() == kMaximumNpcs) {
             break;
@@ -168,6 +292,9 @@ void SettingsStore::Load()
         loaded.retractionSeconds = static_cast<float>(
             ini.GetDoubleValue("Timing", "RetractionSeconds", loaded.retractionSeconds));
 
+        LoadBulge(ini, "Bulge", "", loaded.bulge);
+        LoadPresets(ini, "Presets", "", loaded.presets);
+
         const auto configuredCount = ini.GetLongValue("Morphs", "Count", -1);
         if (configuredCount >= 0) {
             LoadMorphs(ini, "Morph", configuredCount, loaded.morphs);
@@ -197,6 +324,8 @@ void SettingsStore::Load()
             npc.retractionSeconds = static_cast<float>(
                 ini.GetDoubleValue(section.c_str(), "RetractionSeconds", npc.retractionSeconds));
             LoadMorphs(ini, section + ".Morph", ini.GetLongValue(section.c_str(), "MorphCount", 0), npc.morphs);
+            LoadBulge(ini, section.c_str(), "Bulge", npc.bulge);
+            LoadPresets(ini, section.c_str(), "Preset", npc.presets);
             loaded.npcs.push_back(std::move(npc));
         }
     } else {
@@ -225,6 +354,12 @@ void SettingsStore::Load()
     for (const auto& morph : loaded.morphs) {
         logger::info("Configured morph: {} (enabled={}, retracted {:.2f}, extended {:.2f})",
             morph.name, morph.enabled, morph.retractedValue, morph.extendedValue);
+    }
+    logger::info("Bulge when concealed: enabled={}, {} (soft {:.2f}, erect {:.2f})",
+        loaded.bulge.enabled, loaded.bulge.name, loaded.bulge.softValue, loaded.bulge.erectValue);
+    if (loaded.presets != PresetPair{}) {
+        logger::info("BodySlide presets: enabled={}, soft '{}', erect '{}', {} ignored slider(s)",
+            loaded.presets.enabled, loaded.presets.soft, loaded.presets.erect, loaded.presets.ignored.size());
     }
     for (const auto& npc : loaded.npcs) {
         logger::info("Configured NPC: {} ({}:{:08X}, enabled={}, morphs={})",
@@ -266,6 +401,8 @@ bool SettingsStore::Save(const Settings& value) const
     ini.SetDoubleValue("Timing", "RetractionSeconds", value.retractionSeconds);
     ini.SetLongValue("Morphs", "Count", static_cast<long>(value.morphs.size()));
     SaveMorphs(ini, "Morph", value.morphs);
+    SaveBulge(ini, "Bulge", "", value.bulge);
+    SavePresets(ini, "Presets", "", value.presets);
     std::vector<const NpcSetting*> shared;
     for (const auto& npc : value.npcs) {
         if (!npc.runtime) {
@@ -286,6 +423,8 @@ bool SettingsStore::Save(const Settings& value) const
         ini.SetDoubleValue(section.c_str(), "RetractionSeconds", npc.retractionSeconds);
         ini.SetLongValue(section.c_str(), "MorphCount", static_cast<long>(npc.morphs.size()));
         SaveMorphs(ini, section + ".Morph", npc.morphs);
+        SaveBulge(ini, section.c_str(), "Bulge", npc.bulge);
+        SavePresets(ini, section.c_str(), "Preset", npc.presets);
     }
     if (ini.SaveFile(kSettingsPath) < 0) {
         logger::error("Could not save addon settings to {}", kSettingsPath);
@@ -342,6 +481,19 @@ void SettingsStore::SaveCosave(const SKSE::SerializationInterface* intfc) const
         }
     }
     logger::info("Saved {} runtime-created NPC(s) to the cosave", runtime.size());
+
+    std::erase_if(runtime, [](const NpcSetting& npc) { return npc.bulge == BulgeSetting{}; });
+    if (runtime.empty() || !intfc->OpenRecord(kRuntimeBulgeRecord, kRuntimeBulgeVersion)) {
+        return;
+    }
+    intfc->WriteRecordData(static_cast<std::uint32_t>(runtime.size()));
+    for (const auto& npc : runtime) {
+        intfc->WriteRecordData(npc.localFormID);
+        intfc->WriteRecordData(static_cast<std::uint8_t>(npc.bulge.enabled ? 1 : 0));
+        WriteString(intfc, npc.bulge.name);
+        intfc->WriteRecordData(npc.bulge.softValue);
+        intfc->WriteRecordData(npc.bulge.erectValue);
+    }
 }
 
 void SettingsStore::RevertCosave()
@@ -353,10 +505,33 @@ void SettingsStore::RevertCosave()
 void SettingsStore::LoadCosave(const SKSE::SerializationInterface* intfc)
 {
     std::vector<NpcSetting> restored;
+    std::unordered_map<std::uint32_t, BulgeSetting> bulges;
     std::uint32_t type = 0;
     std::uint32_t version = 0;
     std::uint32_t length = 0;
     while (intfc->GetNextRecordInfo(type, version, length)) {
+        if (type == kRuntimeBulgeRecord && version == kRuntimeBulgeVersion) {
+            std::uint32_t count = 0;
+            if (intfc->ReadRecordData(count) != sizeof(count)) {
+                continue;
+            }
+            for (std::uint32_t index = 0; index < count && index < kMaximumNpcs; ++index) {
+                std::uint32_t formID = 0;
+                std::uint8_t flag = 0;
+                BulgeSetting bulge;
+                if (intfc->ReadRecordData(formID) != sizeof(formID) ||
+                    intfc->ReadRecordData(flag) != sizeof(flag) ||
+                    !ReadString(intfc, bulge.name) ||
+                    intfc->ReadRecordData(bulge.softValue) != sizeof(float) ||
+                    intfc->ReadRecordData(bulge.erectValue) != sizeof(float)) {
+                    logger::warn("Runtime NPC bulge record is damaged; ignoring the rest of it");
+                    break;
+                }
+                bulge.enabled = flag != 0;
+                bulges[formID] = std::move(bulge);
+            }
+            continue;
+        }
         if (type != kRuntimeNpcRecord || version != kRuntimeNpcVersion) {
             continue;
         }
@@ -402,6 +577,9 @@ void SettingsStore::LoadCosave(const SKSE::SerializationInterface* intfc)
     std::scoped_lock guard(lock_);
     std::erase_if(value_.npcs, [](const NpcSetting& npc) { return npc.runtime; });
     for (auto& npc : restored) {
+        if (const auto bulge = bulges.find(npc.localFormID); bulge != bulges.end()) {
+            npc.bulge = bulge->second;
+        }
         if (value_.npcs.size() >= kMaximumNpcs) {
             break;
         }

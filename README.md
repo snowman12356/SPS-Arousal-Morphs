@@ -23,7 +23,7 @@ visible before physics changes.
 - Recommended: a Schlong Physics Swapper build with compatibility API V5, for
   scene roles (player and NPCs) and a race-free SMP hold (see below). Older SPS
   still works.
-- RaceMenu/SKEE BodyMorph interface V5
+- RaceMenu/SKEE BodyMorph interface V4 or newer
 - SKSE Menu Framework 3
 - A morph-enabled BodySlide build containing every configured morph
 
@@ -86,7 +86,7 @@ step-by-step CBPC rise then plays during the growth, which looks less smooth. Th
 saves immediately and releases any active hold.
 
 During a SexLab or OStim scene, the addon makes no SMP request. What the sliders
-do is set by **During a scene** on the Overview page (INI `[General]
+do is set by **During a scene** on the Dashboard (INI `[General]
 SceneMode`), for the player and for NPCs:
 
 - **Follow role** (`SceneMode=0`, default): with SPS API V4 (player) and V5 (NPCs),
@@ -108,7 +108,7 @@ listens for SPS's arousal events, so a sudden arousal jump is held before SPS
 acts instead of up to 50 ms later.
 
 Extension and retraction use separate time settings. The controller runs only
-while **Mod is on** is checked in **SPS Arousal Morphs → Overview**.
+while **Mod is on** is on in **SPS Arousal Morphs → Control panel → Dashboard**.
 Turning it off immediately clears only the addon's own BodyMorph source.
 
 The supplied defaults are:
@@ -123,12 +123,12 @@ Morph1: Penis_Length, retracted -0.50, extended 0.00
 
 ## NPCs
 
-Look at an NPC, open **SPS Arousal Morphs -> NPCs** and press **Add the NPC I am
-looking at**. The NPC gets its own **NPC: Name** page with its own arousal points,
-times and morph list. Arousal points and times start from the player's settings;
-the morph list starts empty, so add the sliders that NPC's body supports. Press **Apply
-changes** on that page to save it, or **Remove this NPC** to remove it and clear
-its morphs.
+Look at an NPC, open **SPS Arousal Morphs → Control panel → NPCs** and press **Add
+the NPC I am looking at**. The NPC appears in the list on that page, with its own
+arousal points, times and morph list. Arousal points and times start from the
+player's settings; the morph list starts empty, so add the sliders that NPC's body
+supports. Press **Apply** in the bottom bar to save it, or **Remove this NPC** to
+remove it and clear its morphs.
 
 NPCs read arousal from SPS API V3. In a SexLab or OStim scene they follow the
 same rule as the player (see Behaviour), using SPS API V5 for their scene role.
@@ -141,20 +141,61 @@ written when you save the game, and shown as "Runtime-created, this save only".
 Removing the mod leaves no trace in the save beyond that ignorable cosave record. The body mesh the
 NPC wears must include each morph.
 
+## Bulge under clothes
+
+**Show a bulge when concealed** (on the **You** page and on each NPC page, off by
+default) moves one outfit slider, `Penis_Bulge` unless you change the name, only
+while Schlongs of Skyrim hides the penis under what the actor wears. It moves
+between **Size when soft** and **Size when erect** with the same arousal curve as
+the other sliders; set both the same for a fixed size. Taking the outfit off, or
+setting it to revealing in SOS, removes the bulge within half a second.
+
+The outfit must be built in BodySlide with that slider and **Build Morphs** ticked.
+An outfit counts as concealing when SOS AE has given the worn body armor slot 52,
+which is what its own list, keywords and **Set Concealing** / **Set Revealing**
+buttons do, or when the actor wears slot 52 armor with the `SOS_Underwear` or
+`SOS_Concealing` keyword. Other genital mods have not been tested.
+
+In the INI it is `[Bulge]` with `Enabled`, `Name`, `SoftValue` and `ErectValue`,
+and `BulgeEnabled`, `BulgeName`, `BulgeSoftValue` and `BulgeErectValue` in an NPC's
+section.
+
 ## Adding BodyMorph sliders
 
 Sliders can be added in game or by editing the INI.
 
+### BodySlide presets
+
+Instead of, or as well as, typing slider values, open **Control panel → Presets** and pick a **Soft**
+and an **Erect** BodySlide preset. Every slider that differs between the two moves from the soft
+value to the erect value as arousal rises. To make the soft preset, save a copy of your preset in
+BodySlide and change only the genital sliders. Keep building your body with the erect preset: the
+addon adds the soft shape on top of the built mesh. Low and High weight are blended by each
+character's weight, as BodySlide does. A slider switched on in your slider list uses that entry; turn on
+**Turn off my slider list** to go from one preset to the other with only the presets. Switch on
+**Override presets** on a listed slider to keep that one, with your own values.
+Presets are read from `CalienteTools/BodySlide/SliderPresets`; press **Refresh presets** after
+saving in BodySlide.
+
 ### In game
 
-Open the SKSE Menu Framework menu and go to **SPS Arousal Morphs → You**. Each BodySlide is its own group, headed by the slider name. The
-**Retracted** and **Extended** sliders under that heading belong to that
-BodySlide. **On** turns that one slider off without deleting it. **Remove**
-deletes the group. To add one, type a slider name into the field and press
-**Add**.
+There are two menus in the same DLL. The installer asks which one you want; you can switch later
+from the control panel's **Settings** page or the classic **Overview** page, and the change takes
+effect after a restart. The choice is stored in `SKSE/Plugins/SPSArousalMorphs_Menu.ini`
+(`[Menu] Style=modern` or `Style=classic`). The steps below describe the control panel; the classic
+pages (Overview, You, NPCs, one page per NPC) hold the same settings.
 
-Press **Apply changes** to write the INI and start driving the new morph
-immediately. Nothing is written until you apply, so you can experiment freely.
+Open the SKSE Menu Framework menu and go to **SPS Arousal Morphs → Control panel →
+You**. Each BodySlide slider is its own card: the switch turns that one slider off
+without deleting it, the name field holds the BodySlide name, **Remove** deletes the
+card, and **Retracted** and **Extended** belong to that slider. To add one, type a
+slider name into the field and press **Add slider**.
+
+Press **Apply** in the bottom bar to write the INI and start driving the new morph
+immediately. Nothing is written until you apply, so you can experiment freely;
+**Discard** drops the edits and **Undo** takes back the last change. A dot beside a
+setting means it differs from the default, and the arrow button next to it puts the
+default back. The search box at the top finds any setting.
 
 Duplicate names and empty names are highlighted while editing. Only the first
 entry of a duplicated name is kept when applied, and up to 32 unique morphs are
@@ -193,18 +234,18 @@ BodyMorph targets, not percentages, and may range from `-3.00` to `3.00`.
 `Enabled=false` keeps the slider in the list but does not drive it. A missing
 `Enabled` line is treated as on, so older INI files keep working.
 
-Use **Reload settings file** (Overview page) on the SKSE Menu Framework page to load external edits
+Use **Reload settings file** (Dashboard or Settings page) to load external edits
 without restarting Skyrim.
 
 ## In-game diagnostics and recovery
 
-The SKSE Menu Framework page displays SPS's live arousal, its configured erect
+The Dashboard displays SPS's live arousal, its configured erect
 threshold, the current and target extension, and whether the temporary SMP hold
 is active or in its settle period. It warns when **Fully Extended At** is above
 the SPS erect threshold, because that configuration requires the addon to keep
 SMP held until extension can finish.
 
-**Turn off and clear morphs** (Overview page) turns the addon off, releases its
+**Turn off and clear morphs** (Dashboard or Settings page, asks first) turns the addon off, releases its
 SMP request, and clears every BodyMorph contribution owned by the
 `SPSArousalMorphs` source key. It does not clear morphs belonging to other
 mods.

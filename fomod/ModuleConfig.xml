@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">
+  <moduleName>SPS Arousal Morphs 1.5.0</moduleName>
+  <requiredInstallFiles>
+    <file source="SKSE\Plugins\SPSArousalMorphs.dll" destination="SKSE\Plugins\SPSArousalMorphs.dll" priority="0" />
+    <file source="README.md" destination="README.md" priority="0" />
+    <file source="CHANGELOG.md" destination="CHANGELOG.md" priority="0" />
+    <file source="LICENSE" destination="LICENSE" priority="0" />
+  </requiredInstallFiles>
+  <installSteps order="Explicit">
+    <installStep name="Menu style">
+      <optionalFileGroups order="Explicit">
+        <group name="Which menu do you want?" type="SelectExactlyOne">
+          <plugins order="Explicit">
+            <plugin name="Control panel (new)">
+              <description>One Control panel entry with Dashboard, You, NPCs, Settings and Help pages: live bars, search, undo, a dot and reset button for every changed setting, and Apply / Discard in a bottom bar. NPCs are picked from a list. You can switch to the classic pages later on its Settings page (after a restart).</description>
+              <files>
+                <file source="Optional\Menu\Control Panel\SKSE\Plugins\SPSArousalMorphs_Menu.ini" destination="SKSE\Plugins\SPSArousalMorphs_Menu.ini" priority="0" />
+              </files>
+              <typeDescriptor><type name="Recommended" /></typeDescriptor>
+            </plugin>
+            <plugin name="Classic pages">
+              <description>The simpler menu of earlier versions: Overview, You and NPCs pages, plus one page per NPC in the menu list. Same settings, same INI. You can switch to the control panel later from the Overview page (after a restart).</description>
+              <files>
+                <file source="Optional\Menu\Classic\SKSE\Plugins\SPSArousalMorphs_Menu.ini" destination="SKSE\Plugins\SPSArousalMorphs_Menu.ini" priority="0" />
+              </files>
+              <typeDescriptor><type name="Optional" /></typeDescriptor>
+            </plugin>
+          </plugins>
+        </group>
+      </optionalFileGroups>
+    </installStep>
+    <installStep name="Settings file">
+      <optionalFileGroups order="Explicit">
+        <group name="Do you want the default settings file?" type="SelectExactlyOne">
+          <plugins order="Explicit">
+            <plugin name="Keep my settings">
+              <description>Installs no SPSArousalMorphs.ini, so the settings you already have stay as they are. On a new install the mod writes its default settings file the first time the game starts (in Mod Organizer 2 it appears in Overwrite). Upgrading in Mod Organizer 2: choose Merge, not Replace, or your old settings file is removed with the old version.</description>
+              <files />
+              <typeDescriptor><type name="Recommended" /></typeDescriptor>
+            </plugin>
+            <plugin name="Install the default settings file">
+              <description>Installs the default SPSArousalMorphs.ini into this mod: the mod is off until you turn it on in the menu, with one slider, Penis_Length. Choose this for a fresh start. It replaces the settings file of an earlier version of this mod.</description>
+              <files>
+                <file source="Optional\Default Settings\SKSE\Plugins\SPSArousalMorphs.ini" destination="SKSE\Plugins\SPSArousalMorphs.ini" priority="0" />
+              </files>
+              <typeDescriptor><type name="Optional" /></typeDescriptor>
+            </plugin>
+          </plugins>
+        </group>
+      </optionalFileGroups>
+    </installStep>
+  </installSteps>
+</config>

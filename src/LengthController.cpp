@@ -2,8 +2,10 @@
 
 #include "LengthController.h"
 
+#include "Concealment.h"
 #include "MorphController.h"
 #include "NpcController.h"
+#include "Presets.h"
 #include "SPSBridge.h"
 
 namespace SPSArousalMorphs {
@@ -14,6 +16,7 @@ constexpr float kExtensionEpsilon = 0.001F;
 constexpr float kFullyRetracted = 0.0F;
 constexpr float kFullyExtended = 1.0F;
 constexpr auto kSMPReleaseSettleDelay = 200ms;
+constexpr auto kConcealedReadInterval = 500ms;
 }
 
 void LengthController::StartWorker()
@@ -33,6 +36,9 @@ void LengthController::BeginGameSession()
     currentExtension_ = kFullyExtended;
     targetExtension_ = kFullyExtended;
     preSceneTarget_.reset();
+    concealed_ = false;
+    concealedPending_ = false;
+    nextConcealedRead_ = {};
     lastTick_ = std::chrono::steady_clock::now();
     fullyExtendedSince_.reset();
     lastLoggedState_ = LengthState::Disabled;
@@ -141,6 +147,25 @@ void LengthController::QueueSettingsChanged()
     tasks->AddTask([this]() { OnSettingsChanged(); });
 }
 
+void LengthController::ScanPresets()
+{
+    Presets::ScanAsync([this](const Presets::ScanResult& result) {
+        if (auto* tasks = SKSE::GetTaskInterface()) {
+            tasks->AddTask([this, result]() {
+                logger::info("Read {} BodySlide preset(s) and {} slider set(s); {} slider set(s) named by presets "
+                             "were not found",
+                    result.presets, result.sets, result.missingSets);
+                // Clears and rewrites every morph, so sliders that no longer
+                // differ between the presets lose their old value. Nothing to
+                // rewrite when no preset pair is on.
+                if (Presets::AnyEnabled(settings_.Snapshot())) {
+                    OnSettingsChanged();
+                }
+            });
+        }
+    });
+}
+
 bool LengthController::SpsApiFound() const
 {
     return sps_.IsFound();
@@ -208,6 +233,28 @@ void LengthController::QueueTick()
     });
 }
 
+void LengthController::UpdateConcealed(
+    const BulgeSetting& bulge, std::chrono::steady_clock::time_point now)
+{
+    if (!bulge.enabled) {
+        concealed_ = false;
+        concealedPending_ = false;
+        nextConcealedRead_ = {};
+        return;
+    }
+    if (now < nextConcealedRead_) {
+        return;
+    }
+    nextConcealedRead_ = now + kConcealedReadInterval;
+    const bool concealed = IsConcealed(RE::PlayerCharacter::GetSingleton());
+    if (concealed != concealed_) {
+        concealed_ = concealed;
+        concealedPending_ = true;
+        logger::info("Outfit is now {}; bulge {}", concealed ? "concealing" : "not concealing",
+            concealed ? "shown" : "hidden");
+    }
+}
+
 void LengthController::Tick(std::uint64_t generation)
 {
     if (generation != generation_.load() || !gameReady_.load()) {
@@ -217,7 +264,16 @@ void LengthController::Tick(std::uint64_t generation)
     if (!settings.enabled) {
         return;
     }
-    if (settings.morphs.empty()) {
+    const auto now = std::chrono::steady_clock::now();
+    UpdateConcealed(settings.bulge, now);
+    // RaceMenu keeps the body weight in the NPC record (PresetInterface sets
+    // npc->weight). Read every tick, so a change made in RaceMenu re-blends the
+    // preset sliders: a different morph list is written below.
+    weight_ = Presets::WeightOf(RE::PlayerCharacter::GetSingleton());
+    const auto presetMorphs = Presets::MorphsFor(settings.presets, weight_);
+    const auto morphs = EffectiveMorphs(
+        settings.morphs, presetMorphs, settings.presets.replaceList, settings.bulge, concealed_);
+    if (morphs.empty()) {
         sps_.ReleaseSMPHold();
         fullyExtendedSince_.reset();
         lastTick_ = std::chrono::steady_clock::now();
@@ -289,8 +345,9 @@ void LengthController::Tick(std::uint64_t generation)
     const bool extensionWasIncomplete =
         targetExtension_ < kFullyExtended - kExtensionEpsilon ||
         currentExtension_ < kFullyExtended - kExtensionEpsilon;
-    if (sceneActive || !settings.smpHold) {
-        // SPS's scene decision owns physics; never request SMP over it.
+    if (sceneActive || !settings.smpHold || (settings.morphs.empty() && presetMorphs.empty())) {
+        // SPS's scene decision owns physics; never request SMP over it. A bulge
+        // on the outfit needs no physics hold.
         sps_.ReleaseSMPHold();
         fullyExtendedSince_.reset();
     } else if (spsWantsErectPhysics && extensionWasIncomplete) {
@@ -301,7 +358,6 @@ void LengthController::Tick(std::uint64_t generation)
         fullyExtendedSince_.reset();
     }
 
-    const auto now = std::chrono::steady_clock::now();
     float elapsed = std::chrono::duration<float>(now - lastTick_).count();
     lastTick_ = now;
     elapsed = std::clamp(elapsed, 0.0F, 0.25F);
@@ -315,15 +371,20 @@ void LengthController::Tick(std::uint64_t generation)
         if (std::abs(targetExtension_ - next) <= kExtensionEpsilon) {
             next = targetExtension_;
         }
-        if (morphs_.ApplyMorphs(settings.morphs, next)) {
+        if (morphs_.ApplyMorphs(morphs, next)) {
             currentExtension_ = next;
+            concealedPending_ = false;
+            appliedMorphs_ = morphs;
         } else {
             state = LengthState::WaitingForPlayer;
         }
     } else {
         currentExtension_ = targetExtension_;
-        if (!morphs_.IsApplied()) {
-            if (!morphs_.ApplyMorphs(settings.morphs, currentExtension_)) {
+        if (!morphs_.IsApplied() || concealedPending_ || morphs != appliedMorphs_) {
+            if (morphs_.ApplyMorphs(morphs, currentExtension_)) {
+                concealedPending_ = false;
+                appliedMorphs_ = morphs;
+            } else {
                 state = LengthState::WaitingForPlayer;
             }
         }
@@ -365,6 +426,8 @@ void LengthController::Publish(
     status_.settlingBeforeRelease = fullyExtendedSince_.has_value();
     status_.currentExtension = currentExtension_;
     status_.targetExtension = targetExtension_;
+    status_.concealed = concealed_;
+    status_.weight = weight_;
 }
 
 void LengthController::LogStateChange(LengthState state, float arousal, float target)

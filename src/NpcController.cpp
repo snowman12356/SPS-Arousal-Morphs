@@ -2,7 +2,9 @@
 
 #include "NpcController.h"
 
+#include "Concealment.h"
 #include "MorphController.h"
+#include "Presets.h"
 #include "SPSBridge.h"
 
 namespace SPSArousalMorphs {
@@ -14,6 +16,7 @@ constexpr auto kTickInterval = 100ms;
 // The first scene answer for an actor takes about a second. If SPS still has
 // none after this, carry on from arousal instead of waiting indefinitely.
 constexpr auto kSceneAnswerTimeout = 5s;
+constexpr auto kConcealedReadInterval = 500ms;
 constexpr float kExtensionEpsilon = 0.001F;
 
 RE::FormID ResolveFormID(const NpcSetting& npc)
@@ -70,6 +73,7 @@ void NpcController::ReconcileOwnedMorphs(const Settings& settings)
 {
     std::unordered_set<RE::FormID> keep;
     std::unordered_set<std::string> configured;
+    const auto presetGeneration = Presets::Generation();
     if (settings.enabled) {
         for (const auto& npc : settings.npcs) {
             if (!npc.enabled) {
@@ -80,12 +84,19 @@ void NpcController::ReconcileOwnedMorphs(const Settings& settings)
             if (state.formID != 0) {
                 keep.insert(state.formID);
             }
-            if (state.appliedMorphs != npc.morphs) {
+            const bool presetsChanged = state.appliedPresets != npc.presets ||
+                (npc.presets.enabled && state.appliedPresetGeneration != presetGeneration);
+            if (state.appliedMorphs != npc.morphs || state.appliedBulge != npc.bulge || presetsChanged) {
                 // A renamed or removed morph must not keep its old value.
-                if (!state.appliedMorphs.empty() && state.formID != 0) {
+                if ((!state.appliedMorphs.empty() || state.appliedBulge.enabled || state.appliedPresets.enabled) &&
+                    state.formID != 0) {
                     morphs_.ClearActorMorphs(state.formID);
                 }
                 state.appliedMorphs = npc.morphs;
+                state.appliedBulge = npc.bulge;
+                state.appliedPresets = npc.presets;
+                state.appliedPresetGeneration = presetGeneration;
+                state.nextConcealedRead = {};
                 state.snapToTarget = true;
             }
         }
@@ -131,7 +142,7 @@ void NpcController::Process(const NpcSetting& npc, float elapsed, Clock::time_po
         Publish(key, state, "Not found in this load order");
         return;
     }
-    if (npc.morphs.empty()) {
+    if (npc.morphs.empty() && !npc.bulge.enabled && !npc.presets.enabled) {
         Publish(key, state, "No valid morphs configured");
         return;
     }
@@ -230,14 +241,30 @@ void NpcController::Process(const NpcSetting& npc, float elapsed, Clock::time_po
         state.targetExtension = arousalTarget;
     }
 
+    if (!npc.bulge.enabled) {
+        state.concealed = false;
+        state.concealedPending = false;
+    } else if (now >= state.nextConcealedRead) {
+        state.nextConcealedRead = now + kConcealedReadInterval;
+        const bool concealed = IsConcealed(actor);
+        state.concealedPending |= concealed != state.concealed;
+        state.concealed = concealed;
+    }
+    state.weight = Presets::WeightOf(actor);
+    const auto presetMorphs = Presets::MorphsFor(npc.presets, state.weight);
+    const auto morphs = EffectiveMorphs(
+        npc.morphs, presetMorphs, npc.presets.replaceList, npc.bulge, state.concealed);
+
     if (state.snapToTarget) {
         // First sight of this NPC since it loaded: nothing to animate from.
-        if (morphs_.ApplyActorMorphs(actor, npc.morphs, state.targetExtension)) {
+        if (morphs_.ApplyActorMorphs(actor, morphs, state.targetExtension)) {
             state.currentExtension = state.targetExtension;
+            state.concealedPending = false;
             state.snapToTarget = false;
+            state.writtenMorphs = morphs;
             logger::info("NPC {} morphs written at {:.0f}% extension (arousal {:.1f}, in scene {})",
                 npc.name, state.targetExtension * 100.0F, state.arousal, inScene);
-            morphs_.LogActorDiagnostics(actor, npc.morphs);
+            morphs_.LogActorDiagnostics(actor, morphs);
         } else {
             logger::warn("NPC {}: RaceMenu rejected the morph write", npc.name);
         }
@@ -250,9 +277,15 @@ void NpcController::Process(const NpcSetting& npc, float elapsed, Clock::time_po
             if (std::abs(state.targetExtension - next) <= kExtensionEpsilon) {
                 next = state.targetExtension;
             }
-            if (morphs_.ApplyActorMorphs(actor, npc.morphs, next)) {
+            if (morphs_.ApplyActorMorphs(actor, morphs, next)) {
                 state.currentExtension = next;
+                state.concealedPending = false;
+                state.writtenMorphs = morphs;
             }
+        } else if ((state.concealedPending || morphs != state.writtenMorphs) &&
+            morphs_.ApplyActorMorphs(actor, morphs, state.currentExtension)) {
+            state.concealedPending = false;
+            state.writtenMorphs = morphs;
         }
     }
     Publish(key, state, text);
@@ -272,6 +305,8 @@ void NpcController::Publish(const std::string& key, const State& state, const ch
     status.inScene = state.sceneKnown && state.inScene;
     status.currentExtension = state.currentExtension;
     status.targetExtension = state.targetExtension;
+    status.concealed = state.concealed;
+    status.weight = state.weight;
     std::scoped_lock guard(statusLock_);
     statuses_[key] = status;
 }

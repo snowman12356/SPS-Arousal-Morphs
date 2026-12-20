@@ -49,9 +49,9 @@ bool MorphController::Connect(SKEE::IInterfaceMap* interfaceMap)
     }
 
     const auto interfaceVersion = pluginInterface->GetVersion();
-    if (interfaceVersion < SKEE::IBodyMorphInterface::kCurrentPluginVersion) {
-        logger::error("RaceMenu/SKEE BodyMorph interface V{} is incompatible; V{} is required",
-            interfaceVersion, SKEE::IBodyMorphInterface::kCurrentPluginVersion);
+    if (interfaceVersion < SKEE::IBodyMorphInterface::kMinimumPluginVersion) {
+        logger::error("RaceMenu/SKEE BodyMorph interface V{} is incompatible; V{} or newer is required",
+            interfaceVersion, SKEE::IBodyMorphInterface::kMinimumPluginVersion);
         return false;
     }
 

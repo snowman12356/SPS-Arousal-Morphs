@@ -4,9 +4,12 @@
 #include "LengthController.h"
 #include "MorphController.h"
 #include "NpcController.h"
+#include "Presets.h"
 #include "SKEEAPI.h"
 #include "SPSBridge.h"
 #include "Settings.h"
+
+#include <SKSE/Impl/Stubs.h>
 
 namespace SPSArousalMorphs {
 namespace {
@@ -18,6 +21,26 @@ LengthController g_controller(g_sps, g_morphs, g_npcs, g_settings);
 DebugMenu g_menu(g_settings, g_controller, g_npcs);
 SKEE::IInterfaceMap* g_skeeInterfaces{ nullptr };
 
+// RaceMenu for Skyrim 1.5.97 registers its exchange listener while SKSE is still
+// loading plugins, and that SKSE attaches it only to the senders it knows by
+// then. This DLL sorts after skee64.dll, so its own message can find no listener.
+// The request goes to skee alone and skee does not look at the sender, so repeat
+// it under the handle of a plugin that loaded earlier.
+bool ExchangeThroughEarlierPlugin(SKEE::InterfaceExchangeMessage& exchange)
+{
+    const auto* messaging =
+        reinterpret_cast<const SKSE::Impl::SKSEMessagingInterface*>(SKSE::GetMessagingInterface());
+    for (SKSE::PluginHandle sender = 1; sender < SKSE::GetPluginHandle(); ++sender) {
+        if (messaging->Dispatch(sender, SKEE::InterfaceExchangeMessage::kMessage_ExchangeInterface,
+                &exchange, sizeof(exchange), "skee") &&
+            exchange.interfaceMap) {
+            logger::info("RaceMenu/SKEE answered through plugin handle {} (older RaceMenu)", sender);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool ConnectSKEE()
 {
     if (!g_skeeInterfaces) {
@@ -27,10 +50,11 @@ bool ConnectSKEE()
         }
 
         SKEE::InterfaceExchangeMessage exchange{};
-        if (!SKSE::GetMessagingInterface()->Dispatch(
-                SKEE::InterfaceExchangeMessage::kMessage_ExchangeInterface,
-                &exchange, sizeof(exchange), "skee") ||
-            !exchange.interfaceMap) {
+        if ((!SKSE::GetMessagingInterface()->Dispatch(
+                 SKEE::InterfaceExchangeMessage::kMessage_ExchangeInterface,
+                 &exchange, sizeof(exchange), "skee") ||
+                !exchange.interfaceMap) &&
+            !ExchangeThroughEarlierPlugin(exchange)) {
             logger::error("RaceMenu/SKEE interface exchange failed");
             return false;
         }
@@ -60,6 +84,10 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
         ConnectDependencies();
         g_controller.ConnectEvents();
         g_menu.Register();
+        if (Presets::AnyEnabled(g_settings.Snapshot())) {
+            // On a worker thread; preset sliders join in when it has finished.
+            g_controller.ScanPresets();
+        }
         g_controller.StartWorker();
         break;
     case SKSE::MessagingInterface::kPreLoadGame:
@@ -69,7 +97,7 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
     case SKSE::MessagingInterface::kNewGame:
         ConnectDependencies();
         g_controller.BeginGameSession();
-        g_menu.QueueSyncNpcPages();
+        g_menu.RefreshAfterLoad();
         break;
     default:
         break;

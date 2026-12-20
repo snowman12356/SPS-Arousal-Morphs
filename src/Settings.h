@@ -6,9 +6,42 @@ struct MorphSetting {
     float retractedValue{ -0.50F };
     float extendedValue{ 0.0F };
     bool enabled{ true };
+    bool overridesPresets{ false };  // Still drives when presets turn the list off.
 
     bool operator==(const MorphSetting&) const = default;
 };
+
+// A bulge slider on the outfit, driven only while SOS conceals the penis. Kept
+// apart from the morph list because those are driven whatever is worn.
+struct BulgeSetting {
+    bool enabled{ false };
+    std::string name{ "Penis_Bulge" };
+    float softValue{ 0.20F };
+    float erectValue{ 0.80F };
+
+    bool operator==(const BulgeSetting&) const = default;
+};
+
+// Two BodySlide presets, soft and erect, whose differing sliders are driven
+// by arousal (see Presets.h). Names are preset names, not file names.
+struct PresetPair {
+    bool enabled{ false };
+    std::string soft;
+    std::string erect;
+    std::vector<std::string> ignored;  // Slider names left alone.
+    bool replaceList{ false };         // The slider list is off; only the presets drive.
+
+    bool operator==(const PresetPair&) const = default;
+};
+
+inline constexpr std::size_t kMaximumIgnoredSliders = 128;
+
+// The morphs to write now: the list, then the preset sliders whose names are not
+// switched on in the list (with replaceList the whole list is off), then, when the bulge is on, its slider. The bulge entry is
+// disabled while not concealed, which makes the writer clear it. It replaces an
+// entry of the same name.
+[[nodiscard]] std::vector<MorphSetting> EffectiveMorphs(const std::vector<MorphSetting>& morphs,
+    const std::vector<MorphSetting>& presetMorphs, bool replaceList, const BulgeSetting& bulge, bool concealed);
 
 // Stored as plugin plus local form ID because the INI is shared by every save
 // and raw form IDs change with the load order. A runtime-created reference
@@ -25,6 +58,9 @@ struct NpcSetting {
     float extensionSeconds{ 3.0F };
     float retractionSeconds{ 3.0F };
     std::vector<MorphSetting> morphs;
+    BulgeSetting bulge;
+    // Not stored for runtime NPCs: their cosave records predate presets.
+    PresetPair presets;
 
     [[nodiscard]] std::string Key() const
     {
@@ -58,6 +94,8 @@ struct Settings {
     float extensionSeconds{ 3.0F };
     float retractionSeconds{ 3.0F };
     std::vector<MorphSetting> morphs{ MorphSetting{} };
+    BulgeSetting bulge;
+    PresetPair presets;
     std::vector<NpcSetting> npcs;
 
     bool operator==(const Settings&) const = default;
