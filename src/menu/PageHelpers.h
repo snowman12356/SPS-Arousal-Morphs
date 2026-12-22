@@ -3,10 +3,8 @@
 #include "menu/Catalog.h"
 #include "menu/Widgets.h"
 
-// Small helpers shared by the page files.
 namespace SPSArousalMorphs::Menu {
 
-// A settings row whose label, tooltip and default come from the catalogue.
 inline Ui::Row RowFor(const char* entry, bool changed, const char* blocked = nullptr)
 {
     const auto& info = Find(entry);

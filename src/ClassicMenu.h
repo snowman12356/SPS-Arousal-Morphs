@@ -5,20 +5,15 @@
 namespace SPSArousalMorphs {
 class LengthController;
 class NpcController;
+struct NpcListChange;
 
-// The menu of 1.3.x/1.4.0 before the control panel: framework pages Overview,
-// You, NPCs and one page per NPC. Shown instead of the control panel when
-// SPSArousalMorphs_Menu.ini says Style=classic. Kept as it was; the only
-// addition is the menu-style switch on the Overview page.
 class ClassicMenu {
 public:
     ClassicMenu(SettingsStore& settings, LengthController& controller, NpcController& npcs) :
         settings_(settings), controller_(controller), npcs_(npcs) {}
 
-    // The caller has checked that the framework and its exports are there.
     void Register(const char* sectionName);
     void DrawNpcSlot(std::size_t slot);
-    // Rebuilds the NPC pages on the SKSE task thread (after a save is loaded).
     void QueueSyncNpcPages();
 
 private:
@@ -47,9 +42,8 @@ private:
     void DrawBulgeEditor(BulgeSetting& bulge, const std::vector<MorphSetting>& morphs,
         const BulgeSetting& saved, bool concealed);
     void SavePlayerDraft();
-    void SyncNpcPages();
-    void AddCrosshairNpc();
-    void RemoveNpc(const std::string& key);
+    void SyncNpcPages(bool dropEdits);
+    void AcceptNpcChange(NpcListChange change);
     void SetNpcMessage(std::string message);
 
     SettingsStore& settings_;

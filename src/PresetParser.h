@@ -20,10 +20,9 @@
 
 namespace SPSArousalMorphs::Presets {
 
-// One slider of a preset, in BodySlide's percent: Low weight and High weight.
 struct SliderValue {
-    float low{ 0.0F };   // BodySlide's "small" value.
-    float high{ 0.0F };  // BodySlide's "big" value.
+    float low{ 0.0F };
+    float high{ 0.0F };
 
     bool operator==(const SliderValue&) const = default;
 };
@@ -99,8 +98,8 @@ inline std::string Decode(std::string_view raw)
 struct Tag {
     std::string_view name;
     std::vector<std::pair<std::string_view, std::string>> attributes;
-    bool closing{ false };      // </Name>
-    bool selfClosing{ false };  // <Name ... />
+    bool closing{ false };
+    bool selfClosing{ false };
 
     [[nodiscard]] const std::string* Find(std::string_view key) const
     {
@@ -114,12 +113,8 @@ struct Tag {
 
     [[nodiscard]] std::string Attribute(std::string_view key) const
     {
-        for (const auto& [attribute, value] : attributes) {
-            if (attribute == key) {
-                return value;
-            }
-        }
-        return {};
+        const auto* value = Find(key);
+        return value ? *value : std::string();
     }
 };
 
@@ -184,7 +179,7 @@ void VisitTags(std::string_view text, Visitor&& visit)
                 ++p;
             }
             if (p >= text.size() || text[p] != '=') {
-                continue;  // An attribute without a value: skip it.
+                continue;
             }
             ++p;
             while (p < text.size() && IsSpace(text[p])) {
@@ -255,21 +250,15 @@ inline void ParseFile(std::string_view text, std::map<std::string, PresetData>& 
     });
 }
 
-
-// ---- Slider sets (CalienteTools/BodySlide/SliderSets/*.osp) --------------------
-
-// How BodySlide defines a slider: whether it is inverted, and the value it has
-// when a preset does not list it.
 struct SliderDefinition {
     bool invert{ false };
-    SliderValue defaults;  // Percent, like preset values.
+    SliderValue defaults;
 };
 
 struct SliderSetData {
     std::unordered_map<std::string, SliderDefinition> sliders;
 };
 
-// Reads a slider's definition from its <Slider> attributes.
 inline SliderDefinition ReadDefinition(const Tag& tag)
 {
     SliderDefinition definition;
@@ -351,8 +340,6 @@ inline void ParseSliderSets(std::string_view text, const std::unordered_set<std:
     });
 }
 
-// Whether a slider set file may hold one of these sets or an add-on, judged by
-// a text search so that files holding neither are not parsed at all.
 inline bool MayHold(std::string_view text, const std::vector<std::string>& quotedNames)
 {
     if (text.find("SliderSetAddOn") != std::string_view::npos) {
@@ -362,7 +349,6 @@ inline bool MayHold(std::string_view text, const std::vector<std::string>& quote
         [text](const std::string& name) { return text.find(name) != std::string_view::npos; });
 }
 
-// A set name as it appears in an attribute: escaped and in quotes.
 inline std::string Quoted(std::string_view name)
 {
     std::string out = "\"";
@@ -372,6 +358,7 @@ inline std::string Quoted(std::string_view name)
         case '<': out += "&lt;"; break;
         case '>': out += "&gt;"; break;
         case '"': out += "&quot;"; break;
+        case '\'': out += "&apos;"; break;
         default: out.push_back(c); break;
         }
     }
@@ -379,7 +366,6 @@ inline std::string Quoted(std::string_view name)
     return out;
 }
 
-// Adds add-on sliders to their base sets. The base set's own definition wins.
 inline void MergeAddOns(std::map<std::string, SliderSetData>& sets, const std::map<std::string, SliderSetData>& addOns)
 {
     for (const auto& [base, addOn] : addOns) {
@@ -390,16 +376,12 @@ inline void MergeAddOns(std::map<std::string, SliderSetData>& sets, const std::m
     }
 }
 
-// ---- Soft against erect -------------------------------------------------------------
-
-// A slider that differs between the soft and the erect preset. Values are what
-// BodySlide shows: the preset's value, or the set's default when it is unlisted.
 struct Difference {
     std::string name;
     SliderValue soft;
     SliderValue erect;
     bool inverted{ false };
-    bool defined{ false };  // A slider set defines it; else normal with default 0.
+    bool defined{ false };
 };
 
 inline bool Differs(const SliderValue& a, const SliderValue& b)
@@ -407,9 +389,6 @@ inline bool Differs(const SliderValue& a, const SliderValue& b)
     return std::abs(a.low - b.low) > 0.001F || std::abs(a.high - b.high) > 0.001F;
 }
 
-// Every slider either preset changes, sorted by name. A slider's definition
-// comes from `primary`, else `secondary`; with neither it is normal with
-// default 0. Either set may be null.
 inline std::vector<Difference> CompareSliders(const PresetData& soft, const PresetData& erect,
     const SliderSetData* primary, const SliderSetData* secondary)
 {

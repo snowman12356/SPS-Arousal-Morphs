@@ -72,7 +72,7 @@ int main(int argc, char** argv)
     for (const auto& [name, data] : sets) merged += data.sliders.size();
     std::cout << "osp files " << files << " (parsed " << parsed << ") in "
               << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()
-              << " ms; sets found " << sets.size() - 0 << ", missing " << missing << "; definitions " << baseCount
+              << " ms; sets found " << sets.size() << ", missing " << missing << "; definitions " << baseCount
               << " + add-on " << addOnCount << " -> " << merged << "\n";
     for (const auto& [base, data] : addOns) std::cout << "  add-on sliders for " << base << ": " << data.sliders.size() << "\n";
 

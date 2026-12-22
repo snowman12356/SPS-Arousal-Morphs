@@ -7,9 +7,6 @@
 #include "menu/PageHelpers.h"
 #include "menu/Theme.h"
 
-// The Presets page: a soft and an erect BodySlide preset for you or an NPC.
-// It edits the same drafts as the You and NPC pages, so Apply, Discard and
-// Undo in the status bar work the same way.
 namespace SPSArousalMorphs {
 
 using namespace ImGuiMCP;
@@ -29,7 +26,7 @@ std::string ShowValue(const Presets::SliderValue& value)
 bool IsIgnored(const PresetPair& pair, const std::string& name)
 {
     return std::any_of(pair.ignored.begin(), pair.ignored.end(),
-        [&name](const std::string& ignored) { return _stricmp(ignored.c_str(), name.c_str()) == 0; });
+        [&name](const std::string& ignored) { return SameName(ignored, name); });
 }
 
 }
@@ -55,14 +52,10 @@ void DebugMenu::RefreshPresetList()
     presetLabels_.clear();
     presetLabels_.reserve(presetList_.size());
     for (const auto& preset : presetList_) {
-        // The set tells apart presets with the same name for different bodies,
-        // and the filter box finds it too.
         presetLabels_.push_back(preset.set.empty() ? preset.name : std::format("{}   [{}]", preset.name, preset.set));
     }
 }
 
-// A dropdown of every preset, with "None" first. A chosen preset that no longer
-// exists stays selected and says so, instead of quietly changing.
 bool DebugMenu::DrawPresetChoice(const char* id, std::string& value)
 {
     std::vector<const char*> labels{ "None" };
@@ -113,7 +106,7 @@ void DebugMenu::DrawPresets(const Settings& saved)
             runtimeLeftOut = true;
             continue;
         }
-        targetNames.push_back(npc.name.empty() ? std::string("Unnamed") : npc.name);
+        targetNames.push_back(npc.DisplayName());
         targetKeys.push_back(npc.Key());
     }
     auto targetIndex = static_cast<int>(
@@ -283,7 +276,6 @@ void DebugMenu::DrawPresets(const Settings& saved)
                             _stricmp(morph.name.c_str(), name.c_str()) == 0;
                     });
                 };
-                // One switch for every slider not taken over by the slider list.
                 std::vector<std::string> switchable;
                 for (const auto& slider : result.sliders) {
                     if (!takenByList(slider.name)) {
@@ -301,7 +293,7 @@ void DebugMenu::DrawPresets(const Settings& saved)
                 if (allToggled) {
                     for (const auto& name : switchable) {
                         std::erase_if(pair->ignored,
-                            [&name](const std::string& ignored) { return _stricmp(ignored.c_str(), name.c_str()) == 0; });
+                            [&name](const std::string& ignored) { return SameName(ignored, name); });
                         if (!all && pair->ignored.size() < kMaximumIgnoredSliders) {
                             pair->ignored.push_back(name);
                         }
@@ -360,7 +352,7 @@ void DebugMenu::DrawPresets(const Settings& saved)
                     const auto& [name, use] = *toggled;
                     if (use) {
                         std::erase_if(pair->ignored,
-                            [&name](const std::string& ignored) { return _stricmp(ignored.c_str(), name.c_str()) == 0; });
+                            [&name](const std::string& ignored) { return SameName(ignored, name); });
                     } else if (pair->ignored.size() < kMaximumIgnoredSliders) {
                         pair->ignored.push_back(name);
                     }

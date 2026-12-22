@@ -3,6 +3,7 @@
 #include "DebugMenu.h"
 
 #include "NpcController.h"
+#include "NpcList.h"
 #include "menu/FrameworkExports.h"
 #include "menu/PageHelpers.h"
 #include "menu/Theme.h"
@@ -10,7 +11,6 @@
 
 #include <cctype>
 
-// The control panel: top strip, page list, the open page and a status bar.
 namespace SPSArousalMorphs {
 
 using namespace ImGuiMCP;
@@ -56,10 +56,7 @@ std::string SectionKey(Page owner, const char* title)
     return key;
 }
 
-
 }
-
-// ---- Registration -----------------------------------------------------------------
 
 void DebugMenu::Register()
 {
@@ -84,7 +81,6 @@ void DebugMenu::Register()
     prefs_ = savedPrefs_ = Menu::LoadPrefs();
     registered_ = true;
     if (prefs_.Classic()) {
-        // Chosen in the installer or in the menu; read only here, at startup.
         classicActive_ = true;
         classic_.Register(kMenuSectionName);
         return;
@@ -104,15 +100,12 @@ void __stdcall DebugMenu::RenderPanel()
     }
 }
 
-// ---- Shared state ------------------------------------------------------------------
-
 void DebugMenu::SetLastAction(std::string action)
 {
     std::scoped_lock guard(sharedLock_);
     lastAction_ = std::move(action);
 }
 
-// One step back. An undo is not itself undoable.
 void DebugMenu::SetUndo(std::string what, std::function<void()> action)
 {
     undoWhat_ = std::move(what);
@@ -161,7 +154,6 @@ void DebugMenu::SubmitQuick(const QuickValues& next, std::string action, bool un
             value = *quickPending_;
         }
         auto updated = settings_.Snapshot();
-        // Scene mode is read by every tick; only these two change controller state.
         const bool controllerChange = updated.enabled != value.enabled || updated.smpHold != value.smpHold;
         updated.enabled = value.enabled;
         updated.smpHold = value.smpHold;
@@ -188,7 +180,6 @@ void DebugMenu::QueueReload()
             settings_.Load();
             controller_.OnSettingsChanged();
             if (Presets::Scanned() || Presets::AnyEnabled(settings_.Snapshot())) {
-                // Presets edited in BodySlide since the last read come along too.
                 controller_.ScanPresets();
             }
             draftStale_ = true;
@@ -215,8 +206,8 @@ std::vector<std::string> DebugMenu::CollectWarnings(const Settings& saved, const
             saved.fullyExtendedArousal, status.erectThreshold));
     }
     if (saveFailed_) {
-        warnings.emplace_back("The last change could not be written to SPSArousalMorphs.ini. Check that the file "
-                              "is not read-only. The change works until you quit.");
+        warnings.emplace_back("The last change was not applied: SPSArousalMorphs.ini could not be written. Check "
+                              "that the file is not read-only.");
     }
     return warnings;
 }
@@ -290,8 +281,6 @@ void DebugMenu::EndSection()
     PopID();
 }
 
-// ---- Frame -----------------------------------------------------------------------
-
 void DebugMenu::DrawPanelFrame()
 {
     if (undoStale_.exchange(false)) {
@@ -346,7 +335,6 @@ void DebugMenu::DrawPanel()
     PopStyleColor();
 
     SameLine();
-    // Each page keeps its own scroll position, and fades in when it is opened.
     const std::string contentId = std::string("##content-") + (searching ? "search" : Menu::InfoOf(page).id);
     if (shownContent_ != contentId) {
         shownContent_ = contentId;
@@ -407,7 +395,6 @@ void DebugMenu::DrawTopStrip(const Settings& saved, const LengthStatus& status)
     const bool enabled = ShownQuick(saved).enabled;
     const char* power = enabled ? "ON" : "OFF";
     const std::string state = LengthController::StateName(status.state);
-    // The state gives way first, then the version, then the name shortens.
     float room = right - left - box - clear - Ui::PillWidth(power) - spacing * 3.0F;
     const auto name = Ui::Fit(kPluginName, std::max(0.0F, room));
     room -= CalcTextSize(name.c_str()).x;
@@ -485,7 +472,6 @@ void DebugMenu::DrawPageButton(Page page, bool active, bool iconsOnly, bool warn
     const float column = Ui::Em(Theme::kIconColumn);
     const float columnStart = iconsOnly ? minimum.x + (maximum.x - minimum.x - column) * 0.5F :
                                           minimum.x + Ui::Em(Theme::kSidebarMarker);
-    // Without icons in the font the first letter stands in on a narrow list.
     const std::string sign = !icon.empty() ? icon : iconsOnly ? std::string(info.label, 1) : std::string();
     if (!sign.empty()) {
         Draw::AddText(list, ImVec2{ columnStart + (column - CalcTextSize(sign.c_str()).x) * 0.5F, y }, color,
@@ -554,10 +540,9 @@ void DebugMenu::DrawStatusStrip(const Settings& saved, const std::vector<std::st
         Ui::Tooltip("Open that page and press Apply to save, or Discard to drop the edits.");
     } else {
         Ui::Label("Saved", Theme::kGood);
-        Ui::Tooltip("Dashboard settings save at once. The You and NPC pages save with Apply.");
+        Ui::Tooltip("Dashboard settings, All sliders and Shape the bones save at once. The rest of the You and NPC pages saves with Apply.");
     }
 
-    // Apply and Discard belong to the page on screen.
     const NpcSetting* npc = page == Page::npcs ? SelectedNpc(saved) :
         page == Page::presets                  ? PresetNpc(saved) :
                                                  nullptr;
@@ -628,14 +613,12 @@ void DebugMenu::DrawStatusStrip(const Settings& saved, const std::vector<std::st
     }
 }
 
-// ---- Shared actions -----------------------------------------------------------------
-
 void DebugMenu::DrawAddNpcButton()
 {
     const auto& entry = Menu::Find("add-npc");
     if (Ui::Button("add-npc", entry.label, Theme::kIconAdd)) {
         if (auto* tasks = SKSE::GetTaskInterface()) {
-            tasks->AddTask([this]() { AddCrosshairNpc(); });
+            tasks->AddTask([this]() { AcceptNpcChange(AddCrosshairNpc(settings_), true); });
         }
     }
     Ui::Tooltip(entry.tip);
@@ -663,8 +646,6 @@ void DebugMenu::DrawEmergencyButton(const Settings& saved)
     Ui::Tooltip(entry.tip);
     Ui::HighlightTarget(entry.id);
 }
-
-// ---- Dashboard ---------------------------------------------------------------------
 
 void DebugMenu::DrawDashboard(const Settings& saved, const LengthStatus& status,
     const std::vector<std::string>& warnings)
@@ -771,7 +752,7 @@ void DebugMenu::DrawDashboard(const Settings& saved, const LengthStatus& status,
                 PushID(key.c_str());
                 TableNextRow();
                 TableSetColumnIndex(0);
-                const auto name = npc.name.empty() ? std::string("Unnamed") : npc.name;
+                const auto name = npc.DisplayName();
                 if (Ui::Button("open", Ui::Fit(name, GetContentRegionAvail().x - Ui::Em(Theme::kFramePaddingX) * 2.0F),
                         0, Ui::ButtonKind::quiet)) {
                     open = key;
@@ -820,8 +801,6 @@ void DebugMenu::DrawDashboard(const Settings& saved, const LengthStatus& status,
         EndSection();
     }
 }
-
-// ---- Settings -----------------------------------------------------------------------
 
 void DebugMenu::DrawMenuSettings(const Settings& saved)
 {
@@ -902,8 +881,6 @@ void DebugMenu::DrawMenuSettings(const Settings& saved)
     }
 }
 
-// ---- Help ---------------------------------------------------------------------------
-
 void DebugMenu::DrawHelp()
 {
     Ui::Heading("Help", "Answers to the usual questions.");
@@ -947,8 +924,8 @@ void DebugMenu::DrawHelp()
         EndSection();
     }
     if (BeginSection(Page::help, "This menu", false, "help-menu")) {
-        Ui::Note("Dashboard settings save at once. The You and NPC pages keep your edits until you press Apply in "
-                 "the bottom bar; Discard drops them. Undo takes back the last change of either kind.");
+        Ui::Note("Dashboard settings, All sliders and Shape the bones save at once. Other edits on the You and NPC "
+                 "pages wait until you press Apply in the bottom bar; Discard drops them. Undo takes back the last change of either kind.");
         Ui::Note("A dot beside a setting means it differs from the default; the arrow button puts the default back.");
         Ui::Note("If SKSE Menu Framework freezes the game while the menu is open (its FreezeTimeOnMenu option), "
                  "arousal does not change, so the bars stand still until you close the menu.");

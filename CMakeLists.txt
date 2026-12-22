@@ -28,10 +28,7 @@ endif()
 
 set(ENABLE_SKYRIM_SE ON CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_AE ON CACHE BOOL "" FORCE)
-# Declared without FORCE so -DENABLE_SKYRIM_VR=ON still works: this must run
-# before add_subdirectory, because CommonLibSSE-NG's own option() defaults VR on
-# and would otherwise define the cache entry first.
-option(ENABLE_SKYRIM_VR "Add Skyrim VR 1.4.15 support (needs the openvr submodule)" OFF)
+option(ENABLE_SKYRIM_VR "Add Skyrim VR 1.4.15 support (needs CommonLibSSE-NG's openvr submodule)" ON)
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
 add_subdirectory("${COMMONLIB_SSE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/commonlib")
@@ -72,12 +69,18 @@ add_commonlibsse_plugin(${PROJECT_NAME}
     src/MorphController.h
     src/NpcController.cpp
     src/NpcController.h
+    src/NpcList.cpp
+    src/NpcList.h
     src/PCH.h
+    src/PresetParser.h
     src/Presets.cpp
     src/Presets.h
     src/SKEEAPI.h
     src/SPSAPI.h
     src/SPSBridge.cpp
+    src/TriNames.h
+    src/WornSliders.cpp
+    src/WornSliders.h
     src/SPSBridge.h
     src/Settings.cpp
     src/Settings.h

@@ -14,20 +14,20 @@ namespace {
 struct Motion {
     float value{ 0.0F };
     int frame{ 0 };
-    bool hot{ false };  // The button was hovered when it was last drawn.
+    bool hot{ false };
 };
 
 struct Context {
     std::unordered_map<ImGuiID, Motion> motions;
     double time{ 0.0 };
-    float step{ 1.0F };  // Share of the remaining distance covered this frame.
+    float step{ 1.0F };
     int frame{ 0 };
     bool animations{ true };
-    void* font{ nullptr };  // The font the icon cache below was filled for.
+    void* font{ nullptr };
     std::unordered_map<unsigned, bool> glyphs;
-    std::unordered_set<ImGuiID> armed;  // Confirm buttons waiting for Yes.
-    float rowStart{ 0.0F };  // Where the control column of a settings row begins.
-    float rowWidth{ 0.0F };  // Control width inside a settings row, else 0.
+    std::unordered_set<ImGuiID> armed;
+    float rowStart{ 0.0F };
+    float rowWidth{ 0.0F };
     std::string highlight;
     double highlightUntil{ 0.0 };
     bool scrollToHighlight{ false };
@@ -88,8 +88,8 @@ void ScrollToHighlightOnce()
 }
 
 struct Track {
-    ImVec2 minimum, maximum;  // The whole control.
-    float left{ 0.0F }, right{ 0.0F };  // Knob centre at the lowest and highest value.
+    ImVec2 minimum, maximum;
+    float left{ 0.0F }, right{ 0.0F };
 };
 
 // A standard slider without its own drawing: it brings the mouse, keyboard and
@@ -176,7 +176,6 @@ std::string Utf8(unsigned code)
     return text;
 }
 
-// Icon and text with a space between, only where there are both.
 std::string Caption(const std::string& label, unsigned icon)
 {
     auto text = Icon(icon);
@@ -194,7 +193,6 @@ bool Matches(const char* name, const char* filter)
         }) != text.end();
 }
 
-
 }
 
 void BeginFrame(bool animations)
@@ -204,7 +202,6 @@ void BeginFrame(bool animations)
     context.time = now;
     context.frame = GetFrameCount();
     context.animations = animations;
-    // Covers 95% of the distance in kAnimationSeconds at any frame rate.
     context.step = 1.0F - std::exp(-3.0F * elapsed / Theme::kAnimationSeconds);
     context.rowWidth = 0.0F;
     void* font = GetFont();
@@ -281,7 +278,6 @@ std::string Fit(const std::string& text, float width)
     if (CalcTextSize(text.c_str()).x <= width) return text;
     std::size_t low = 0, high = text.size();
     const auto shortened = [&text](std::size_t length) {
-        // Never cut inside a multi-byte character.
         while (length > 0 && (static_cast<unsigned char>(text[length]) & 0xC0) == 0x80) --length;
         return text.substr(0, length) + "...";
     };
@@ -384,7 +380,6 @@ bool Button(const char* id, const std::string& label, unsigned icon, ButtonKind 
     const bool primary = kind == ButtonKind::primary;
     const auto base = primary ? Theme::Mix(Theme::kAccent, Theme::kAccentHover, hover) :
         Theme::Mix(Theme::kRaised, Theme::kRaisedHover, hover);
-    // A destructive action says so with its text colour; the button stays quiet.
     const auto& textColor = primary ? Theme::kOnAccent : kind == ButtonKind::danger ? Theme::kBad : Theme::kText;
     PushStyleColor(ImGuiCol_Button, base);
     PushStyleColor(ImGuiCol_ButtonHovered, base);
@@ -425,12 +420,11 @@ bool ConfirmButton(const char* id, const std::string& label, const std::string& 
     return confirmed;
 }
 
-void MiniBar(const char* id, float fraction, Tone tone, float width)
+void MiniBar(const char* id, float fraction, Tone tone)
 {
     PushID(id);
-    const float w = width > 0.0F ? width : GetContentRegionAvail().x;
+    const float w = GetContentRegionAvail().x;
     const float height = Em(Theme::kMiniBarHeight);
-    // Centred on a text line so it sits level with the words beside it.
     const auto position = GetCursorScreenPos();
     const float top = position.y + (GetFrameHeight() - height) * 0.5F;
     const float fill = Animate("##fill", std::clamp(fraction, 0.0F, 1.0F));
@@ -459,7 +453,6 @@ void SameLineIfRoom(float width)
 bool Toggle(const char* id, bool& value)
 {
     PushID(id);
-    // A real button underneath: click, Enter and the gamepad all work.
     for (const int color : { ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive })
         PushStyleColor(color, Theme::kClear);
     const ImVec2 size{ Em(Theme::kToggleWidth), Em(Theme::kToggleHeight) };
@@ -482,7 +475,6 @@ bool Toggle(const char* id, bool& value)
     Draw::AddCircleFilled(list, ImVec2{ knobX, middle }, Em(Theme::kToggleKnob),
         Paint(Theme::Mix(Theme::kTextMuted, Theme::kOnAccent, on)), 0);
 
-    // The state in words too, so it does not depend on colour.
     SameLine();
     AlignTextToFramePadding();
     Label(value ? "On" : "Off", value ? Theme::kText : Theme::kTextMuted);
@@ -512,10 +504,13 @@ bool Dropdown(const char* id, int& index, std::span<const char* const> names)
         for (int i = 0; i < count; ++i) {
             const char* name = names[static_cast<std::size_t>(i)];
             if (filtered && filter[0] && !Matches(name, filter)) continue;
+            // Entries can share a name, and ImGui would then share their ID.
+            PushID(i);
             if (Selectable(name, i == shown)) {
                 changed = i != index;
                 index = i;
             }
+            PopID();
             if (i == shown && !filtered) SetItemDefaultFocus();
         }
         EndCombo();
@@ -636,7 +631,6 @@ void HighlightTarget(const char* entry)
 {
     if (!HighlightedNow(entry)) return;
     ScrollToHighlightOnce();
-    // Light text colour: the outline must also stand out around a light blue button.
     Draw::AddRect(GetWindowDrawList(), GetItemRectMin(), GetItemRectMax(), Paint(HighlightColor(Theme::kText)),
         Em(Theme::kRounding), 0, Em(Theme::kBarMark));
 }

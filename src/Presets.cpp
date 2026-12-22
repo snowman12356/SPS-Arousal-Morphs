@@ -29,8 +29,8 @@ struct CachedPair {
 };
 
 std::mutex dataLock;
-std::map<std::string, PresetData> presets;  // By preset name; the first file read wins.
-std::map<std::string, SliderSetData> sliderSets;  // Only the sets the presets name.
+std::map<std::string, PresetData> presets;
+std::map<std::string, SliderSetData> sliderSets;
 std::vector<CachedPair> cache;
 std::uint64_t generation{ 0 };
 std::atomic<bool> scanned{ false };
@@ -55,7 +55,6 @@ std::optional<std::string> ReadText(const std::filesystem::path& path)
     return text;
 }
 
-// Files in a folder with this extension, in a fixed order.
 std::vector<std::filesystem::path> ListFiles(const wchar_t* folder, const wchar_t* extension)
 {
     std::vector<std::filesystem::path> paths;
@@ -64,10 +63,11 @@ std::vector<std::filesystem::path> ListFiles(const wchar_t* folder, const wchar_
     if (error) {
         return paths;
     }
-    for (const auto& entry : files) {
+    for (const std::filesystem::directory_iterator end; files != end; files.increment(error)) {
         std::error_code entryError;
-        if (entry.is_regular_file(entryError) && _wcsicmp(entry.path().extension().c_str(), extension) == 0) {
-            paths.push_back(entry.path());
+        if (files->is_regular_file(entryError) &&
+            _wcsicmp(files->path().extension().c_str(), extension) == 0) {
+            paths.push_back(files->path());
         }
     }
     std::sort(paths.begin(), paths.end());
@@ -85,9 +85,14 @@ std::size_t ReadPresets(std::map<std::string, PresetData>& out)
     return out.size();
 }
 
+// Empty when the text is not valid UTF-8: std::filesystem::path throws on it.
 std::filesystem::path FromUtf8(const std::string& text)
 {
-    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
+    try {
+        return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
+    } catch (const std::system_error&) {
+        return {};
+    }
 }
 
 // The slider sets the presets name, with their add-ons. A set usually lives in
@@ -114,7 +119,11 @@ void ReadSliderSets(const std::map<std::string, PresetData>& found, std::map<std
         if (set.find_first_of(forbidden) != std::string::npos) {
             continue;
         }
-        const auto path = std::filesystem::path(kSliderSetFolder) / FromUtf8(set + ".osp");
+        const auto fileName = FromUtf8(set + ".osp");
+        if (fileName.empty()) {
+            continue;
+        }
+        const auto path = std::filesystem::path(kSliderSetFolder) / fileName;
         if (const auto text = ReadText(path)) {
             ParseSliderSets(*text, wanted, out, addOns);
             readFirst.insert(path.filename().wstring());
@@ -174,14 +183,23 @@ void ScanAsync(std::function<void(const ScanResult& result)> done)
     }
     std::scoped_lock guard(workerLock);
     if (worker.joinable()) {
-        worker.join();  // The previous scan has finished: `scanning` was false.
+        worker.join();
     }
     worker = std::jthread([done = std::move(done)]() {
         std::map<std::string, PresetData> found;
         std::map<std::string, SliderSetData> sets;
         ScanResult result;
-        result.presets = ReadPresets(found);
-        ReadSliderSets(found, sets, result.missingSets);
+        try {
+            result.presets = ReadPresets(found);
+            ReadSliderSets(found, sets, result.missingSets);
+        } catch (const std::exception& error) {
+            // An exception that leaves this thread ends the game. `scanned` is
+            // set so the Presets page does not start a new scan every frame.
+            logger::error("Reading the BodySlide presets failed: {}", error.what());
+            scanned = true;
+            scanning = false;
+            return;
+        }
         result.sets = sets.size();
         {
             std::scoped_lock lock(dataLock);
@@ -255,7 +273,7 @@ std::vector<MorphSetting> MorphsFor(const PresetPair& pair, float weight)
     morphs.reserve(sliders.size());
     for (const auto& slider : sliders) {
         if (std::any_of(pair.ignored.begin(), pair.ignored.end(),
-                [&slider](const std::string& name) { return _stricmp(name.c_str(), slider.name.c_str()) == 0; })) {
+                [&slider](const std::string& name) { return SameName(name, slider.name); })) {
             continue;
         }
         morphs.push_back({ slider.name, OffsetFor(slider, weight), 0.0F, true });

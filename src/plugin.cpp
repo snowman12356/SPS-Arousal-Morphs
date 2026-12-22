@@ -41,12 +41,13 @@ bool ExchangeThroughEarlierPlugin(SKEE::InterfaceExchangeMessage& exchange)
     return false;
 }
 
-bool ConnectSKEE()
+void ConnectSKEE()
 {
     if (!g_skeeInterfaces) {
         if (!::GetModuleHandleW(L"skee64.dll")) {
-            logger::error("RaceMenu/SKEE is unavailable: skee64.dll is not loaded");
-            return false;
+            logger::error("RaceMenu/SKEE is unavailable: skee64.dll is not loaded{}",
+                REL::Module::IsVR() ? " (Skyrim VR needs RaceMenu VR 2; the older skeevr.dll is not supported)" : "");
+            return;
         }
 
         SKEE::InterfaceExchangeMessage exchange{};
@@ -56,12 +57,12 @@ bool ConnectSKEE()
                 !exchange.interfaceMap) &&
             !ExchangeThroughEarlierPlugin(exchange)) {
             logger::error("RaceMenu/SKEE interface exchange failed");
-            return false;
+            return;
         }
         g_skeeInterfaces = exchange.interfaceMap;
     }
 
-    return g_morphs.Connect(g_skeeInterfaces);
+    g_morphs.Connect(g_skeeInterfaces);
 }
 
 void ConnectDependencies()
@@ -85,7 +86,6 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
         g_controller.ConnectEvents();
         g_menu.Register();
         if (Presets::AnyEnabled(g_settings.Snapshot())) {
-            // On a worker thread; preset sliders join in when it has finished.
             g_controller.ScanPresets();
         }
         g_controller.StartWorker();

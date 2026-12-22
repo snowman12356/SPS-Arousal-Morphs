@@ -74,24 +74,20 @@ private:
     NpcController& npcs_;
     SettingsStore& settings_;
     std::jthread worker_;
+    bool drivesShape_{ false };
     std::atomic<bool> workerStarted_{ false };
     std::atomic<bool> gameReady_{ false };
     std::atomic<bool> taskQueued_{ false };
     std::atomic<std::uint64_t> generation_{ 0 };
     mutable std::mutex statusLock_;
     LengthStatus status_;
-    // The morph list written last; a different list (presets read again, the
-    // player's weight changed) is written even when the extension did not move.
     std::vector<MorphSetting> appliedMorphs_;
     float weight_{ -1.0F };
     float currentExtension_{ 1.0F };
     float targetExtension_{ 1.0F };
-    // Arousal-driven target from the latest tick outside a scene; a scene where
-    // the player is not penetrating holds this length.
+    bool moving_{ false };
     std::optional<float> preSceneTarget_;
-    // Whether SOS conceals the player; only read while the bulge is on.
     bool concealed_{ false };
-    // The last concealed change still has to be written to the body.
     bool concealedPending_{ false };
     std::chrono::steady_clock::time_point nextConcealedRead_{};
     LengthState lastLoggedState_{ LengthState::Disabled };

@@ -4,6 +4,7 @@
 
 #include "LengthController.h"
 #include "NpcController.h"
+#include "NpcList.h"
 #include "menu/MenuPrefs.h"
 
 #include <SKSEMenuFramework.h>
@@ -14,11 +15,6 @@ ClassicMenu* g_classicMenu{ nullptr };
 constexpr ImGuiMCP::ImVec4 kAmber{ 1.0F, 0.72F, 0.20F, 1.0F };
 constexpr ImGuiMCP::ImVec4 kRed{ 1.0F, 0.45F, 0.35F, 1.0F };
 constexpr ImGuiMCP::ImVec4 kBlue{ 0.45F, 0.80F, 1.0F, 1.0F };
-
-bool IsBlank(const std::string& value)
-{
-    return value.find_first_not_of(" \t\r\n") == std::string::npos;
-}
 
 constexpr ImGuiMCP::ImVec4 kGold{ 0.79F, 0.64F, 0.36F, 1.0F };
 constexpr ImGuiMCP::ImVec4 kGreen{ 0.45F, 0.85F, 0.55F, 1.0F };
@@ -80,7 +76,6 @@ ImGuiMCP::ImVec4 StateColor(LengthState state)
     }
 }
 
-// The same four sliders on the player page and on every NPC page.
 void DrawGrowthSliders(float& start, float& full, float& extend, float& retract)
 {
     ImGuiMCP::SeparatorText("When it grows");
@@ -143,7 +138,7 @@ constexpr auto kSlotRenderers = MakeSlotRenderers(std::make_index_sequence<kMaxi
 
 std::string PageTitle(const NpcSetting& npc, const std::vector<NpcSetting>& all)
 {
-    auto name = npc.name.empty() ? std::string("Unnamed") : npc.name;
+    auto name = npc.DisplayName();
     // '/' separates menu levels in framework paths.
     std::replace(name.begin(), name.end(), '/', '-');
     std::replace(name.begin(), name.end(), '\\', '-');
@@ -166,7 +161,7 @@ void ClassicMenu::Register(const char* sectionName)
     SKSEMenuFramework::AddSectionItem("You", RenderPlayer);
     SKSEMenuFramework::AddSectionItem("NPCs", RenderNpcList);
     registered_ = true;
-    SyncNpcPages();
+    SyncNpcPages(true);
     logger::info("Registered the classic SKSE Menu Framework pages (framework version {:.2f})",
         SKSEMenuFramework::GetMenuFrameworkVersion());
 }
@@ -218,11 +213,10 @@ bool ClassicMenu::PlayerDraftDirty(const Settings& saved) const
         draft_.retractionSeconds != saved.retractionSeconds ||
         draft_.morphs != saved.morphs ||
         draft_.bulge != saved.bulge ||
-        draft_.presets != saved.presets;
+        draft_.presets != saved.presets ||
+        draft_.bones != saved.bones;
 }
 
-// Page 1: what is happening now, and the settings that apply to everyone.
-// Everything on this page saves at once.
 void ClassicMenu::DrawOverview()
 {
     EnsureDraft();
@@ -325,7 +319,6 @@ void ClassicMenu::DrawOverview()
     ImGuiMCP::EndChild();
 }
 
-// The one addition to the classic pages: a way back to the control panel.
 void ClassicMenu::DrawMenuStyleSwitch()
 {
     ImGuiMCP::Spacing();
@@ -350,7 +343,6 @@ void ClassicMenu::DrawMenuStyleSwitch()
             "Saved in SPSArousalMorphs_Menu.ini.");
 }
 
-// Page 2: how your own body responds. Edits wait for Apply changes.
 void ClassicMenu::DrawPlayer()
 {
     EnsureDraft();
@@ -385,6 +377,7 @@ void ClassicMenu::DrawPlayer()
         draft_.morphs = current.morphs;
         draft_.bulge = current.bulge;
         draft_.presets = current.presets;
+        draft_.bones = current.bones;
         break;
     }
     default:
@@ -394,7 +387,6 @@ void ClassicMenu::DrawPlayer()
     ImGuiMCP::EndChild();
 }
 
-// Page 3: add NPCs and see them all at a glance.
 void ClassicMenu::DrawNpcList()
 {
     const auto available = ImGuiMCP::GetContentRegionAvail();
@@ -412,7 +404,7 @@ void ClassicMenu::DrawNpcList()
              "in the list on the left. Timing starts from your settings. The slider list starts empty.");
     if (ImGuiMCP::Button("Add the NPC I am looking at")) {
         if (auto* tasks = SKSE::GetTaskInterface()) {
-            tasks->AddTask([this]() { AddCrosshairNpc(); });
+            tasks->AddTask([this]() { AcceptNpcChange(AddCrosshairNpc(settings_)); });
         }
     }
     {
@@ -449,7 +441,6 @@ void ClassicMenu::DrawNpcSlot(std::size_t slot)
     }
 }
 
-// One page per NPC.
 void ClassicMenu::DrawNpcPage(NpcPage& page)
 {
     const auto settings = settings_.Snapshot();
@@ -530,7 +521,7 @@ void ClassicMenu::DrawNpcPage(NpcPage& page)
     ImGuiMCP::SeparatorText("Remove");
     if (DrawDangerButton("Remove this NPC")) {
         if (auto* tasks = SKSE::GetTaskInterface()) {
-            tasks->AddTask([this, key = page.key]() { RemoveNpc(key); });
+            tasks->AddTask([this, key = page.key]() { AcceptNpcChange(RemoveNpc(settings_, key)); });
         }
     }
     DrawTip("Removes this NPC and clears the morphs the mod added to it.");
@@ -538,7 +529,6 @@ void ClassicMenu::DrawNpcPage(NpcPage& page)
     ImGuiMCP::EndChild();
 }
 
-// saved is the applied setting; concealed is only read while that one is on.
 void ClassicMenu::DrawBulgeEditor(BulgeSetting& bulge, const std::vector<MorphSetting>& morphs,
     const BulgeSetting& saved, bool concealed)
 {
@@ -623,7 +613,7 @@ void ClassicMenu::DrawMorphEditor(std::vector<MorphSetting>& morphs, std::array<
         // Warn about a duplicate before Apply, since the INI writer de-duplicates
         // silently and the user would otherwise see an entry vanish.
         for (std::size_t other = 0; other < morphs.size(); ++other) {
-            if (other != index && morphs[other].name == morph.name && !IsBlank(morph.name)) {
+            if (other != index && SameName(morphs[other].name, morph.name) && !IsBlank(morph.name)) {
                 duplicateOf = morph.name;
                 break;
             }
@@ -672,90 +662,25 @@ void ClassicMenu::SetNpcMessage(std::string message)
     npcMessage_ = std::move(message);
 }
 
-void ClassicMenu::AddCrosshairNpc()
+void ClassicMenu::AcceptNpcChange(NpcListChange change)
 {
-    auto* pick = RE::CrosshairPickData::GetSingleton();
-    const auto target = pick ? pick->GetActiveTarget().get() : RE::NiPointer<RE::TESObjectREFR>{};
-    auto* actor = target ? target->As<RE::Actor>() : nullptr;
-    if (!actor || actor->IsPlayerRef()) {
-        SetNpcMessage("No NPC in the crosshair.");
-        return;
+    if (change.saved) {
+        controller_.OnSettingsChanged();
+        SyncNpcPages(false);
     }
-    // A game-created reference has a different ID in every save, so it cannot
-    // go in the shared INI; it is kept in this save's cosave instead.
-    const bool runtime = actor->IsDynamicForm();
-    const auto* file = runtime ? nullptr : actor->GetFile(0);
-    if (!runtime && !file) {
-        SetNpcMessage(std::format("{} has no source plugin and can't be added.", actor->GetName()));
-        return;
-    }
-
-    auto settings = settings_.Snapshot();
-    if (settings.npcs.size() >= kMaximumNpcs) {
-        SetNpcMessage("NPC limit reached; remove one first.");
-        return;
-    }
-
-    NpcSetting added;
-    if (runtime) {
-        added.runtime = true;
-        added.localFormID = actor->GetFormID();
-    } else {
-        added.plugin = file->GetFilename();
-        added.localFormID = actor->GetLocalFormID();
-    }
-    added.name = actor->GetName();
-    added.startGrowingArousal = settings.startGrowingArousal;
-    added.fullyExtendedArousal = settings.fullyExtendedArousal;
-    added.extensionSeconds = settings.extensionSeconds;
-    added.retractionSeconds = settings.retractionSeconds;
-    // A new NPC starts with no morphs; the player's list is not copied.
-    added.morphs.clear();
-
-    const auto key = added.Key();
-    if (std::any_of(settings.npcs.begin(), settings.npcs.end(),
-            [&key](const NpcSetting& npc) { return npc.Key() == key; })) {
-        SetNpcMessage(std::format("{} is already added.", added.name));
-        return;
-    }
-
-    const auto name = added.name;
-    settings.npcs.push_back(std::move(added));
-    if (!settings_.UpdateAndSave(std::move(settings))) {
-        SetNpcMessage("Could not write the INI.");
-        return;
-    }
-    controller_.OnSettingsChanged();
-    SyncNpcPages();
-    SetNpcMessage(runtime
-            ? std::format("Added {} (runtime-created: kept in this save's cosave, written when you save).", name)
-            : std::format("Added {}.", name));
-    logger::info("Added NPC {} ({})", name, key);
-}
-
-void ClassicMenu::RemoveNpc(const std::string& key)
-{
-    auto settings = settings_.Snapshot();
-    const auto removed = std::erase_if(settings.npcs,
-        [&key](const NpcSetting& npc) { return npc.Key() == key; });
-    if (removed == 0 || !settings_.UpdateAndSave(std::move(settings))) {
-        return;
-    }
-    controller_.OnSettingsChanged();
-    SyncNpcPages();
-    logger::info("Removed NPC {}", key);
+    SetNpcMessage(std::move(change.message));
 }
 
 void ClassicMenu::QueueSyncNpcPages()
 {
     if (auto* tasks = SKSE::GetTaskInterface()) {
-        tasks->AddTask([this]() { SyncNpcPages(); });
+        tasks->AddTask([this]() { SyncNpcPages(true); });
     }
 }
 
 // Never call from a render callback: AddSectionItem changes the menu tree
 // immediately, and the framework is walking that tree while it renders.
-void ClassicMenu::SyncNpcPages()
+void ClassicMenu::SyncNpcPages(bool dropEdits)
 {
     if (!registered_) {
         return;
@@ -767,12 +692,10 @@ void ClassicMenu::SyncNpcPages()
         if (!page.used) {
             continue;
         }
-        const bool stillConfigured = std::any_of(settings.npcs.begin(), settings.npcs.end(),
-            [&page](const NpcSetting& npc) { return npc.Key() == page.key; });
-        if (!stillConfigured) {
+        if (!FindNpc(settings, page.key)) {
             SKSEMenuFramework::DeleteSection(std::format("{}/{}", sectionName_, page.title));
             page = NpcPage{};
-        } else {
+        } else if (dropEdits) {
             page.draftReady = false;
         }
     }

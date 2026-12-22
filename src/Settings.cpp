@@ -14,13 +14,15 @@ constexpr auto kLegacySettingsPath = "Data/SKSE/Plugins/SPSRetractableAddon.ini"
 // index in TESDataHandler::LookupFormID and find a form in another plugin.
 constexpr std::uint32_t kMaximumLocalFormID = 0x00FFFFFF;
 constexpr std::uint32_t kFirstRuntimeFormID = 0xFF000000;
-// SKSE cosave: unique plugin ID, record type and version.
 constexpr std::uint32_t kRuntimeNpcRecord = 'RNPC';
 constexpr std::uint32_t kRuntimeNpcVersion = 1;
 // Bulge settings of those NPCs. A record of its own, so an older DLL skips it
 // and still reads the NPCs.
 constexpr std::uint32_t kRuntimeBulgeRecord = 'RNBG';
 constexpr std::uint32_t kRuntimeBulgeVersion = 1;
+// Growth range and preset override of those NPCs' sliders, for the same reason.
+constexpr std::uint32_t kRuntimeRangeRecord = 'RNSL';
+constexpr std::uint32_t kRuntimeRangeVersion = 1;
 constexpr std::uint32_t kMaximumCosaveString = 256;
 
 // SimpleIni parses with strtod, which accepts "nan"; std::clamp passes NaN through.
@@ -52,16 +54,17 @@ void NormalizeMorphs(std::vector<MorphSetting>& morphs)
 {
     std::vector<MorphSetting> normalized;
     normalized.reserve(std::min(morphs.size(), kMaximumMorphs));
-    std::unordered_set<std::string> names;
     for (auto& morph : morphs) {
         morph.name = Trim(std::move(morph.name));
-        if (morph.name.empty() || names.contains(morph.name)) {
+        if (morph.name.empty() || std::any_of(normalized.begin(), normalized.end(),
+                                      [&morph](const MorphSetting& kept) { return SameName(kept.name, morph.name); })) {
             continue;
         }
         const MorphSetting defaults;
         morph.retractedValue = std::clamp(Finite(morph.retractedValue, defaults.retractedValue), -3.0F, 3.0F);
         morph.extendedValue = std::clamp(Finite(morph.extendedValue, defaults.extendedValue), -3.0F, 3.0F);
-        names.insert(morph.name);
+        morph.startAt = std::clamp(Finite(morph.startAt, defaults.startAt), 0.0F, kMaximumStartAt);
+        morph.endAt = std::clamp(Finite(morph.endAt, defaults.endAt), morph.startAt + kMinimumStartEndGap, 100.0F);
         normalized.push_back(std::move(morph));
         if (normalized.size() == kMaximumMorphs) {
             break;
@@ -114,7 +117,6 @@ void NormalizePresets(PresetPair& pair)
     pair.ignored = std::move(ignored);
 }
 
-// prefix "" for [Presets], "Preset" for an NPC section.
 void LoadPresets(CSimpleIniA& ini, const char* section, const std::string& prefix, PresetPair& pair)
 {
     pair.enabled = ini.GetBoolValue(section, (prefix + "Enabled").c_str(), pair.enabled);
@@ -131,7 +133,6 @@ void LoadPresets(CSimpleIniA& ini, const char* section, const std::string& prefi
 
 void SavePresets(CSimpleIniA& ini, const char* section, const std::string& prefix, const PresetPair& pair)
 {
-    // An NPC that never used presets keeps its section as it was.
     if (!prefix.empty() && pair == PresetPair{}) {
         return;
     }
@@ -142,6 +143,80 @@ void SavePresets(CSimpleIniA& ini, const char* section, const std::string& prefi
     ini.SetLongValue(section, (prefix + "IgnoreCount").c_str(), static_cast<long>(pair.ignored.size()));
     for (std::size_t index = 0; index < pair.ignored.size(); ++index) {
         ini.SetValue(section, std::format("{}Ignore{}", prefix, index + 1).c_str(), pair.ignored[index].c_str());
+    }
+}
+
+void NormalizeBones(GenitalBones& bones)
+{
+    const auto fix = [](float& value, float low, float high, float normal) {
+        value = std::isfinite(value) ? std::clamp(value, low, high) : normal;
+    };
+    fix(bones.weightLimit, kMinimumWeightLimit, 100.0F, 100.0F);
+    for (auto& part : bones.parts) {
+        for (auto* values : { &part.low, &part.high, &part.weight }) {
+            fix(values->size, kMinimumBoneScale, kMaximumBoneScale, 1.0F);
+            fix(values->thickness, kMinimumBoneScale, kMaximumBoneScale, 1.0F);
+            fix(values->length, -kMaximumBoneOffset, kMaximumBoneOffset, 0.0F);
+            for (auto* angle : { &values->yaw, &values->pitch, &values->roll }) {
+                fix(*angle, -kMaximumBoneAngle, kMaximumBoneAngle, 0.0F);
+            }
+        }
+        fix(part.startAt, 0.0F, kMaximumStartAt, 0.0F);
+        fix(part.endAt, part.startAt + kMinimumStartEndGap, 100.0F, 100.0F);
+    }
+}
+
+struct BoneKey {
+    const char* name;
+    float BoneValues::*value;
+};
+
+constexpr std::array<BoneKey, 6> kBoneKeys{ {
+    { "Size", &BoneValues::size },
+    { "Thickness", &BoneValues::thickness },
+    { "Length", &BoneValues::length },
+    { "Yaw", &BoneValues::yaw },
+    { "Pitch", &BoneValues::pitch },
+    { "Roll", &BoneValues::roll },
+} };
+
+void LoadBones(CSimpleIniA& ini, GenitalBones& bones)
+{
+    const auto number = [&ini](const std::string& section, const std::string& key, float fallback) {
+        return static_cast<float>(ini.GetDoubleValue(section.c_str(), key.c_str(), fallback));
+    };
+    bones.enabled = ini.GetBoolValue("Bones", "Enabled", bones.enabled);
+    bones.weightLimit = number("Bones", "WeightLimit", bones.weightLimit);
+    for (std::size_t index = 0; index < kBoneParts.size(); ++index) {
+        const auto section = std::format("Bone.{}", kBoneParts[index].key);
+        auto& part = bones.parts[index];
+        for (const auto& key : kBoneKeys) {
+            part.low.*key.value = number(section, std::format("Low{}", key.name), part.low.*key.value);
+            part.high.*key.value = number(section, std::format("Arousal{}", key.name), part.high.*key.value);
+            part.weight.*key.value = number(section, std::format("Weight{}", key.name), part.weight.*key.value);
+        }
+        part.startAt = number(section, "StartAtGrowth", part.startAt);
+        part.endAt = number(section, "EndAtGrowth", part.endAt);
+    }
+}
+
+void SaveBones(CSimpleIniA& ini, const GenitalBones& bones)
+{
+    ini.SetBoolValue("Bones", "Enabled", bones.enabled);
+    ini.SetDoubleValue("Bones", "WeightLimit", bones.weightLimit);
+    for (std::size_t index = 0; index < kBoneParts.size(); ++index) {
+        const auto& part = bones.parts[index];
+        if (part == BonePart{}) {
+            continue;
+        }
+        const auto section = std::format("Bone.{}", kBoneParts[index].key);
+        for (const auto& key : kBoneKeys) {
+            ini.SetDoubleValue(section.c_str(), std::format("Low{}", key.name).c_str(), part.low.*key.value);
+            ini.SetDoubleValue(section.c_str(), std::format("Arousal{}", key.name).c_str(), part.high.*key.value);
+            ini.SetDoubleValue(section.c_str(), std::format("Weight{}", key.name).c_str(), part.weight.*key.value);
+        }
+        ini.SetDoubleValue(section.c_str(), "StartAtGrowth", part.startAt);
+        ini.SetDoubleValue(section.c_str(), "EndAtGrowth", part.endAt);
     }
 }
 
@@ -159,6 +234,8 @@ void LoadMorphs(CSimpleIniA& ini, const std::string& prefix, long count, std::ve
             ini.GetDoubleValue(section.c_str(), "ExtendedValue", morph.extendedValue));
         morph.enabled = ini.GetBoolValue(section.c_str(), "Enabled", morph.enabled);
         morph.overridesPresets = ini.GetBoolValue(section.c_str(), "OverridePresets", morph.overridesPresets);
+        morph.startAt = static_cast<float>(ini.GetDoubleValue(section.c_str(), "StartAtGrowth", morph.startAt));
+        morph.endAt = static_cast<float>(ini.GetDoubleValue(section.c_str(), "EndAtGrowth", morph.endAt));
         morphs.push_back(std::move(morph));
     }
 }
@@ -171,6 +248,8 @@ void SaveMorphs(CSimpleIniA& ini, const std::string& prefix, const std::vector<M
         ini.SetValue(section.c_str(), "Name", morph.name.c_str());
         ini.SetBoolValue(section.c_str(), "Enabled", morph.enabled);
         ini.SetBoolValue(section.c_str(), "OverridePresets", morph.overridesPresets);
+        ini.SetDoubleValue(section.c_str(), "StartAtGrowth", morph.startAt);
+        ini.SetDoubleValue(section.c_str(), "EndAtGrowth", morph.endAt);
         ini.SetDoubleValue(section.c_str(), "RetractedValue", morph.retractedValue);
         ini.SetDoubleValue(section.c_str(), "ExtendedValue", morph.extendedValue);
     }
@@ -189,11 +268,9 @@ std::vector<MorphSetting> EffectiveMorphs(const std::vector<MorphSetting>& morph
             morph.enabled = morph.enabled && morph.overridesPresets;
         }
     }
-    // A slider switched on in the list wins over the same slider from the
-    // presets. One that is off leaves it to the presets.
     for (const auto& preset : presetMorphs) {
         const auto samePreset = [&preset](const MorphSetting& morph) {
-            return _stricmp(morph.name.c_str(), preset.name.c_str()) == 0;
+            return SameName(morph.name, preset.name);
         };
         if (std::none_of(result.begin(), result.end(), [&samePreset](const MorphSetting& morph) {
                 return morph.enabled && samePreset(morph);
@@ -203,10 +280,7 @@ std::vector<MorphSetting> EffectiveMorphs(const std::vector<MorphSetting>& morph
         }
     }
     if (bulge.enabled) {
-        // RaceMenu compares morph names without case.
-        std::erase_if(result, [&bulge](const MorphSetting& morph) {
-            return _stricmp(morph.name.c_str(), bulge.name.c_str()) == 0;
-        });
+        std::erase_if(result, [&bulge](const MorphSetting& morph) { return SameName(morph.name, bulge.name); });
         result.push_back({ bulge.name, bulge.softValue, bulge.erectValue, concealed });
     }
     return result;
@@ -219,6 +293,7 @@ Settings SettingsStore::Normalize(Settings value)
     NormalizeMorphs(value.morphs);
     NormalizeBulge(value.bulge);
     NormalizePresets(value.presets);
+    NormalizeBones(value.bones);
 
     std::vector<NpcSetting> npcs;
     std::unordered_set<std::string> keys;
@@ -276,10 +351,11 @@ void SettingsStore::Load()
     if (result >= 0) {
         loaded.enabled = ini.GetBoolValue("General", "Enabled", loaded.enabled);
         loaded.smpHold = ini.GetBoolValue("General", "SMPHold", loaded.smpHold);
-        loaded.npcReadSeconds = std::clamp(static_cast<float>(
-            ini.GetDoubleValue("General", "NpcReadSeconds", loaded.npcReadSeconds)), 0.1F, 10.0F);
-        loaded.playerUpdateSeconds = std::clamp(static_cast<float>(
-            ini.GetDoubleValue("General", "PlayerUpdateSeconds", loaded.playerUpdateSeconds)), 0.02F, 0.25F);
+        loaded.npcReadSeconds = std::clamp(Finite(static_cast<float>(
+            ini.GetDoubleValue("General", "NpcReadSeconds", loaded.npcReadSeconds)), loaded.npcReadSeconds), 0.1F, 10.0F);
+        loaded.playerUpdateSeconds = std::clamp(Finite(static_cast<float>(
+            ini.GetDoubleValue("General", "PlayerUpdateSeconds", loaded.playerUpdateSeconds)),
+            loaded.playerUpdateSeconds), 0.02F, 0.25F);
         loaded.sceneMode = std::clamp(
             static_cast<int>(ini.GetLongValue("General", "SceneMode", loaded.sceneMode)),
             static_cast<int>(kSceneFollowRole), static_cast<int>(kSceneKeepLength));
@@ -294,6 +370,7 @@ void SettingsStore::Load()
 
         LoadBulge(ini, "Bulge", "", loaded.bulge);
         LoadPresets(ini, "Presets", "", loaded.presets);
+        LoadBones(ini, loaded.bones);
 
         const auto configuredCount = ini.GetLongValue("Morphs", "Count", -1);
         if (configuredCount >= 0) {
@@ -403,6 +480,7 @@ bool SettingsStore::Save(const Settings& value) const
     SaveMorphs(ini, "Morph", value.morphs);
     SaveBulge(ini, "Bulge", "", value.bulge);
     SavePresets(ini, "Presets", "", value.presets);
+    SaveBones(ini, value.bones);
     std::vector<const NpcSetting*> shared;
     for (const auto& npc : value.npcs) {
         if (!npc.runtime) {
@@ -482,6 +560,30 @@ void SettingsStore::SaveCosave(const SKSE::SerializationInterface* intfc) const
     }
     logger::info("Saved {} runtime-created NPC(s) to the cosave", runtime.size());
 
+    const auto hasRange = [](const MorphSetting& morph) {
+        const MorphSetting defaults;
+        return morph.startAt != defaults.startAt || morph.endAt != defaults.endAt ||
+            morph.overridesPresets != defaults.overridesPresets;
+    };
+    std::vector<std::pair<std::uint32_t, const MorphSetting*>> ranges;
+    for (const auto& npc : runtime) {
+        for (const auto& morph : npc.morphs) {
+            if (hasRange(morph)) {
+                ranges.emplace_back(npc.localFormID, &morph);
+            }
+        }
+    }
+    if (!ranges.empty() && intfc->OpenRecord(kRuntimeRangeRecord, kRuntimeRangeVersion)) {
+        intfc->WriteRecordData(static_cast<std::uint32_t>(ranges.size()));
+        for (const auto& [formID, morph] : ranges) {
+            intfc->WriteRecordData(formID);
+            WriteString(intfc, morph->name);
+            intfc->WriteRecordData(static_cast<std::uint8_t>(morph->overridesPresets ? 1 : 0));
+            intfc->WriteRecordData(morph->startAt);
+            intfc->WriteRecordData(morph->endAt);
+        }
+    }
+
     std::erase_if(runtime, [](const NpcSetting& npc) { return npc.bulge == BulgeSetting{}; });
     if (runtime.empty() || !intfc->OpenRecord(kRuntimeBulgeRecord, kRuntimeBulgeVersion)) {
         return;
@@ -506,6 +608,7 @@ void SettingsStore::LoadCosave(const SKSE::SerializationInterface* intfc)
 {
     std::vector<NpcSetting> restored;
     std::unordered_map<std::uint32_t, BulgeSetting> bulges;
+    std::vector<std::pair<std::uint32_t, MorphSetting>> ranges;
     std::uint32_t type = 0;
     std::uint32_t version = 0;
     std::uint32_t length = 0;
@@ -529,6 +632,28 @@ void SettingsStore::LoadCosave(const SKSE::SerializationInterface* intfc)
                 }
                 bulge.enabled = flag != 0;
                 bulges[formID] = std::move(bulge);
+            }
+            continue;
+        }
+        if (type == kRuntimeRangeRecord && version == kRuntimeRangeVersion) {
+            std::uint32_t count = 0;
+            if (intfc->ReadRecordData(count) != sizeof(count)) {
+                continue;
+            }
+            for (std::uint32_t index = 0; index < count && index < kMaximumNpcs * kMaximumMorphs; ++index) {
+                std::uint32_t formID = 0;
+                std::uint8_t flag = 0;
+                MorphSetting range;
+                if (intfc->ReadRecordData(formID) != sizeof(formID) ||
+                    !ReadString(intfc, range.name) ||
+                    intfc->ReadRecordData(flag) != sizeof(flag) ||
+                    intfc->ReadRecordData(range.startAt) != sizeof(float) ||
+                    intfc->ReadRecordData(range.endAt) != sizeof(float)) {
+                    logger::warn("Runtime NPC slider range record is damaged; ignoring the rest of it");
+                    break;
+                }
+                range.overridesPresets = flag != 0;
+                ranges.emplace_back(formID, std::move(range));
             }
             continue;
         }
@@ -579,6 +704,18 @@ void SettingsStore::LoadCosave(const SKSE::SerializationInterface* intfc)
     for (auto& npc : restored) {
         if (const auto bulge = bulges.find(npc.localFormID); bulge != bulges.end()) {
             npc.bulge = bulge->second;
+        }
+        for (const auto& [formID, range] : ranges) {
+            if (formID != npc.localFormID) {
+                continue;
+            }
+            for (auto& morph : npc.morphs) {
+                if (SameName(morph.name, range.name)) {
+                    morph.startAt = range.startAt;
+                    morph.endAt = range.endAt;
+                    morph.overridesPresets = range.overridesPresets;
+                }
+            }
         }
         if (value_.npcs.size() >= kMaximumNpcs) {
             break;

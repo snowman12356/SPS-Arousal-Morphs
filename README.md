@@ -2,11 +2,11 @@
 
 A companion for Schlong Physics Swapper, for the player and for NPCs added
 through its menu. While enabled, it reads SPS's live arousal (SPS API V2 for the
-player, V3 for NPCs) and smoothly drives one or more RaceMenu BodyMorph sliders
-configured in the INI.
+player, V3 for NPCs) and smoothly drives one or more RaceMenu BodyMorph sliders,
+and for the player the size, length and angle of the genital bones.
 
-The addon never controls FSMP/CBPC directly, changes bones, reloads XML files,
-resets physics, or queries an arousal provider. If arousal jumps past SPS's
+The addon never controls FSMP/CBPC directly, reloads XML files, resets physics,
+or queries an arousal provider. If arousal jumps past SPS's
 erect threshold before the length transition has finished, it makes one
 temporary request through SPS's public API to keep SMP active. It releases the
 request 0.2 seconds after full extension, then SPS performs its normal erection
@@ -25,6 +25,9 @@ visible before physics changes.
   still works.
 - RaceMenu/SKEE BodyMorph interface V4 or newer
 - SKSE Menu Framework 3
+- Skyrim VR 1.4.15 (experimental, not tested in game): RaceMenu VR 2 instead of
+  the older RaceMenu VR (`skeevr.dll`), and ImGui VR Helper to show the menu in
+  the headset
 - A morph-enabled BodySlide build containing every configured morph
 
 ## Upgrading from SPS Retractable Addon
@@ -49,21 +52,16 @@ configurable through the `SKSE_MENU_FRAMEWORK_INCLUDE_DIR` cache entry. If it is
 missing, the older `.sps-deps/SKSE-Menu-Framework-3-Example/include` copy is
 used instead.
 
-The default build targets Skyrim SE and AE with CommonLibSSE-NG at v15.4.0.
-Skyrim VR is opt-in because it pulls in the `openvr` submodule and a VR-only
-menu dependency:
+One DLL covers Skyrim SE, AE and VR, built with CommonLibSSE-NG v15.4.0. VR
+needs CommonLibSSE-NG's `openvr` submodule; without it, add
+`-DENABLE_SKYRIM_VR=OFF` for an SE/AE-only build:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
   -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake `
-  -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DVCPKG_MANIFEST_MODE=OFF `
-  -DENABLE_SKYRIM_VR=ON
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DVCPKG_MANIFEST_MODE=OFF
 cmake --build build --config Release --target SPSArousalMorphs
 ```
-
-VR support is build-complete but unverified in game: the addon needs
-SKSE Menu Framework 3 with the ImGui VR Helper plugin installed for its page
-to appear under headset UI.
 
 ## Behaviour
 
@@ -79,10 +77,10 @@ SMP-to-CBPC behaviour using its own settings. For the natural sequence
 erect threshold. A sudden arousal jump is also handled: SMP remains active
 until the smoothed extension reaches 100%, then control is released to SPS.
 
-Untick **Temporary SMP hold while extending** (INI `[General] SMPHold=false`)
+Turn off **Hold SMP briefly while growing** (INI `[General] SMPHold=false`)
 to make no SMP request at all. SPS then switches physics on its own schedule,
 so the shaft may go CBPC while the morphs are still extending, and SPS's
-step-by-step CBPC rise then plays during the growth, which looks less smooth. The checkbox
+step-by-step CBPC rise then plays during the growth, which looks less smooth. The switch
 saves immediately and releases any active hold.
 
 During a SexLab or OStim scene, the addon makes no SMP request. What the sliders
@@ -137,9 +135,17 @@ NpcReadSeconds` in the INI (0.1 to 10) to change that. It is not in the menu. Yo
 PlayerUpdateSeconds` (0.02 to 0.25) changes that, also INI only. NPCs from a plugin are stored in
 the INI, shared by all saves; up to 32 NPCs can be added. NPCs created at runtime
 (generated or spawned by other mods) are stored in a per-save SKSE cosave instead,
-written when you save the game, and shown as "Runtime-created, this save only".
+written when you save the game, and shown as "Created during play: kept in this save only".
 Removing the mod leaves no trace in the save beyond that ignorable cosave record. The body mesh the
 NPC wears must include each morph.
+
+## Bone transforms
+
+**Bone transforms** on the **You** page shape the genital bones of your own character
+through RaceMenu, with the options of SOS Grower - Extended. Pick a part, then set its
+size, thickness, length and angles at low growth, at full growth and by body weight.
+**Shape the bones** turns them on or off at once; other edits show after **Apply**. Do not run SOS Grower at the same time. In the
+INI these are `[Bones]` and `[Bone.<part>]`.
 
 ## Bulge under clothes
 
@@ -189,7 +195,9 @@ Open the SKSE Menu Framework menu and go to **SPS Arousal Morphs → Control pan
 You**. Each BodySlide slider is its own card: the switch turns that one slider off
 without deleting it, the name field holds the BodySlide name, **Remove** deletes the
 card, and **Retracted** and **Extended** belong to that slider. To add one, type a
-slider name into the field and press **Add slider**.
+slider name into the field and press **Add slider**, or pick from the sliders built
+into the meshes you are wearing. **Starts at growth** and **Ends at growth** limit a
+slider to part of the growth (INI `StartAtGrowth`, `EndAtGrowth`).
 
 Press **Apply** in the bottom bar to write the INI and start driving the new morph
 immediately. Nothing is written until you apply, so you can experiment freely;
@@ -250,8 +258,8 @@ SMP request, and clears every BodyMorph contribution owned by the
 `SPSArousalMorphs` source key. It does not clear morphs belonging to other
 mods.
 
-Settings are saved in `Data/SKSE/Plugins/SPSArousalMorphs.ini` and are not
-stored in the savegame.
+Settings are saved in `Data/SKSE/Plugins/SPSArousalMorphs.ini`. Only NPCs created
+during play are stored with the savegame, in its SKSE cosave.
 
 ## Morph ownership
 
@@ -268,6 +276,6 @@ INI. Other RaceMenu morph sources are never cleared.
 
 - direct SMP/CBPC switching
 - physics resets, XML switching, collisions, or split physics
-- bone transforms or freezing
+- bone freezing
 - direct OSL/SLO/SLA integration
 - arousal or erection calculations independent of SPS

@@ -19,7 +19,6 @@ constexpr std::array<PageInfo, kPageCount> kPages{ {
 } };
 
 constexpr Entry kEntries[]{
-    // Dashboard
     { "arousal", Page::dashboard, "Right now", "Arousal",
         "Your arousal as SPS reports it. The marks show where growth starts, where it is full, and SPS's erect point.",
         "" },
@@ -43,12 +42,11 @@ constexpr Entry kEntries[]{
     { "add-npc", Page::dashboard, "Quick actions", "Add the NPC I am looking at",
         "Adds the NPC under your crosshair. Its timing starts from your settings and its slider list starts empty.", "" },
     { "reload", Page::settings, "Troubleshooting", "Reload settings file",
-        "Reads SPSArousalMorphs.ini again, for edits made outside the game. Unsaved edits on the You page are dropped.",
+        "Reads SPSArousalMorphs.ini again, for edits made outside the game. Unsaved edits are dropped.",
         "" },
     { "emergency", Page::settings, "Troubleshooting", "Turn off and clear morphs",
         "Turns the mod off and removes every morph it added. Other mods' morphs are not touched.", "" },
 
-    // Settings
     { "ui-scale", Page::settings, "Menu look", "UI scale",
         "Makes the whole menu larger or smaller. At 100% the text fits a 1080p screen; larger screens use the font's "
         "full size. Saved in SPSArousalMorphs_Menu.ini.",
@@ -64,7 +62,6 @@ constexpr Entry kEntries[]{
     { "npc-read", Page::settings, "Update speed", "NPC arousal is read every",
         "How often NPC arousal is read from SPS. Set in the INI only: [General] NpcReadSeconds, 0.1 to 10.", "1.0 s" },
 
-    // You
     { "you-live", Page::you, "Right now", "Your arousal and length",
         "Live values, with the marks at the points you are editing, so you can see where growth would start.", "" },
     { "start-growing", Page::you, "When it grows", "Starts growing at",
@@ -81,9 +78,16 @@ constexpr Entry kEntries[]{
         "Keeps this slider working when Turn off my slider list is on, using its Retracted and Extended values instead "
         "of the preset's.",
         "Off" },
+    { "bones", Page::you, "Bone transforms", "Genital bone size, thickness, length and angle",
+        "The genital parts, shaped by arousal and body weight like SOS Grower - Extended.", "" },
+    { "morph-start", Page::you, "Sliders to move", "Starts at growth",
+        "The slider waits at its Retracted value until growth passes this. Shrinking runs the same in reverse.",
+        "0%" },
+    { "morph-end", Page::you, "Sliders to move", "Ends at growth",
+        "The slider reaches its Extended value when growth gets here, and stays there for the rest.", "100%" },
     { "morphs-all", Page::you, "Sliders to move", "All sliders",
         "Turns every slider in the list off or on at once. Off sliders are not moved and the mod clears what it added "
-        "to them; nothing is deleted. Saved with Apply.",
+        "to them; nothing is deleted. Works at once, without Apply.",
         "On" },
     { "morph-on", Page::you, "Sliders to move", "Slider on",
         "Off: this slider is not moved and the mod clears what it added to it. Other mods' values stay.", "On" },
@@ -107,10 +111,10 @@ constexpr Entry kEntries[]{
     { "bulge-erect", Page::you, "Bulge under clothes", "Size when erect", "The bulge value at full arousal.",
         "0.80" },
     { "reset-you", Page::you, "Reset", "Reset page to defaults",
-        "Puts timing, sliders and bulge back to the defaults in your edits. Nothing is saved until you press Apply.",
+        "Puts timing, sliders, bones, bulge and presets back to the defaults in your edits. Nothing is saved until you "
+        "press Apply.",
         "" },
 
-    // NPCs
     { "npcs", Page::npcs, "NPC list", "Your NPCs",
         "Every NPC you added. Pick one to see and edit it. Each NPC has its own timing, sliders and bulge.", "" },
     { "npc-enabled", Page::npcs, "This NPC", "Enabled for this NPC",
@@ -118,7 +122,6 @@ constexpr Entry kEntries[]{
     { "remove-npc", Page::npcs, "This NPC", "Remove this NPC",
         "Removes the NPC from the list and clears the morphs the mod added to it. Saves at once.", "" },
 
-    // Presets
     { "presets-for", Page::presets, "Presets", "For",
         "Whose presets you are editing: you, or an NPC added on the NPCs page.", "You" },
     { "presets-enabled", Page::presets, "Presets", "Use presets",
@@ -150,7 +153,6 @@ constexpr Entry kEntries[]{
         "switched on in your own slider list uses that entry instead, unless the list is turned off.",
         "" },
 
-    // Help
     { "help-nothing", Page::help, "A slider does nothing", "A slider does nothing",
         "Why a slider can have no effect: it must be built into the body mesh you wear.", "" },
     { "help-bulge", Page::help, "Bulge under clothes", "Bulge under clothes",
@@ -201,11 +203,6 @@ Page PageFromId(std::string_view id)
         if (id == kPages[i].id) return static_cast<Page>(i);
     }
     return Page::dashboard;
-}
-
-std::span<const Entry> Entries()
-{
-    return kEntries;
 }
 
 const Entry& Find(std::string_view id)

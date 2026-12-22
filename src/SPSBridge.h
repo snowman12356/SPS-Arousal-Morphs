@@ -5,7 +5,7 @@
 namespace SPSArousalMorphs {
 class SPSBridge {
 public:
-    bool Connect();
+    void Connect();
     SPS::API::Result ReadArousal(float& value) const;
     SPS::API::Result ReadErectThreshold(float& value) const;
     // True while the player is in a SexLab/OStim scene, including SPS's
@@ -13,7 +13,6 @@ public:
     // not hide. Without V3 it falls back to GetState, where an active API
     // request (ours included) hides the scene.
     [[nodiscard]] bool IsSceneControllingPlayer() const;
-    // V4: player scene role.
     [[nodiscard]] bool HasSceneRole() const { return apiV4_ != nullptr; }
     [[nodiscard]] SPS::API::SceneRole ReadPlayerSceneRole() const;
     // V5: scene role for loaded NPCs. Game thread only. The first call for an
@@ -33,7 +32,7 @@ public:
     SPS::API::Result ReadActorInScene(std::uint32_t formID, bool& value) const;
     // Ask SPS to keep SMP while the morphs extend. With V4 this also takes a
     // rise hold so SPS does not start its CBPC rise meanwhile.
-    bool HoldSMP();
+    void HoldSMP();
     void ReleaseSMPHold();
     // Renew the V4 rise hold before SPS's 10 s limit ends it. Call every tick.
     void RefreshRiseHold();

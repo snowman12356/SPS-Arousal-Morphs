@@ -22,13 +22,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($MenuFrameworkHeader)) {
-    # The header CMake uses by default (SKSE_MENU_FRAMEWORK_INCLUDE_DIR).
     $MenuFrameworkHeader = Join-Path (Split-Path $repo -Parent) 'codex-references\ui\SKSEMenuFramework.h'
 }
 $header = $MenuFrameworkHeader
 $listFile = Join-Path $repo 'src\menu\FrameworkExports.h'
 
-# Wrapper name -> exports. Overloads share a name, so all of theirs are listed.
 $wrappers = [Collections.Generic.Dictionary[string, Collections.Generic.HashSet[string]]]::new()
 $current = $null
 foreach ($line in [IO.File]::ReadLines($header)) {

@@ -15,7 +15,7 @@ struct NpcStatus {
     float currentExtension{ 0.0F };
     float targetExtension{ 0.0F };
     bool concealed{ false };
-    float weight{ -1.0F };  // From the NPC record; -1 until the NPC was seen loaded.
+    float weight{ -1.0F };
 };
 
 // Drives the morphs of NPCs added through the menu. Everything except Status
@@ -56,10 +56,7 @@ private:
         PresetPair appliedPresets;
         std::uint64_t appliedPresetGeneration{ 0 };
         float weight{ -1.0F };
-        // The morph list written last; a different one (weight changed, presets
-        // read again) is written even when the extension did not move.
         std::vector<MorphSetting> writtenMorphs;
-        // Whether SOS conceals this NPC; only read while its bulge is on.
         bool concealed{ false };
         bool concealedPending{ false };
         Clock::time_point nextConcealedRead{};
@@ -73,9 +70,7 @@ private:
     SPSBridge& sps_;
     MorphController& morphs_;
     SettingsStore& settings_;
-    // Settings::sceneMode from the latest Tick, read by Process on the same thread.
     int sceneMode_{ kSceneFollowRole };
-    // Settings::npcReadSeconds from the latest Tick.
     std::chrono::milliseconds readInterval_{ 1000 };
     std::unordered_map<std::string, State> states_;
     Clock::time_point lastTick_{};

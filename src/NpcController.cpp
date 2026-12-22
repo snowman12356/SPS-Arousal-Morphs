@@ -10,9 +10,7 @@
 namespace SPSArousalMorphs {
 namespace {
 using namespace std::chrono_literals;
-// NPCs update at half the player's rate; several may be growing at once.
 constexpr auto kTickInterval = 100ms;
-// SPS asks NPC providers from a cache, so reading faster gains nothing.
 // The first scene answer for an actor takes about a second. If SPS still has
 // none after this, carry on from arousal instead of waiting indefinitely.
 constexpr auto kSceneAnswerTimeout = 5s;
@@ -81,13 +79,12 @@ void NpcController::ReconcileOwnedMorphs(const Settings& settings)
             }
             auto& state = StateFor(npc);
             configured.insert(npc.Key());
-            if (state.formID != 0) {
+            if (state.formID != 0 && (!npc.morphs.empty() || npc.bulge.enabled || npc.presets.enabled)) {
                 keep.insert(state.formID);
             }
             const bool presetsChanged = state.appliedPresets != npc.presets ||
                 (npc.presets.enabled && state.appliedPresetGeneration != presetGeneration);
             if (state.appliedMorphs != npc.morphs || state.appliedBulge != npc.bulge || presetsChanged) {
-                // A renamed or removed morph must not keep its old value.
                 if ((!state.appliedMorphs.empty() || state.appliedBulge.enabled || state.appliedPresets.enabled) &&
                     state.formID != 0) {
                     morphs_.ClearActorMorphs(state.formID);
@@ -107,6 +104,14 @@ void NpcController::ReconcileOwnedMorphs(const Settings& settings)
     };
     std::erase_if(states_, notConfigured);
     std::erase_if(lastLoggedText_, notConfigured);
+
+    std::scoped_lock guard(statusLock_);
+    std::erase_if(statuses_, notConfigured);
+    if (!settings.enabled) {
+        for (const auto& npc : settings.npcs) {
+            statuses_[npc.Key()].state = "The mod is off";
+        }
+    }
 }
 
 void NpcController::Tick()
@@ -256,8 +261,9 @@ void NpcController::Process(const NpcSetting& npc, float elapsed, Clock::time_po
         npc.morphs, presetMorphs, npc.presets.replaceList, npc.bulge, state.concealed);
 
     if (state.snapToTarget) {
-        // First sight of this NPC since it loaded: nothing to animate from.
-        if (morphs_.ApplyActorMorphs(actor, morphs, state.targetExtension)) {
+        // The save can hold sliders that have left the list since it was made, so
+        // the first write replaces everything under the addon's key.
+        if (morphs_.ReplaceActorMorphs(actor, morphs, state.targetExtension)) {
             state.currentExtension = state.targetExtension;
             state.concealedPending = false;
             state.snapToTarget = false;

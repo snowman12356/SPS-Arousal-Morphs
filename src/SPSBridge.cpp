@@ -14,23 +14,23 @@ bool HasCapability(std::uint32_t capabilities, SPS::API::Capability capability)
 constexpr auto kRiseHoldRenewAfter = std::chrono::milliseconds(7000);
 }
 
-bool SPSBridge::Connect()
+void SPSBridge::Connect()
 {
     if (api_) {
-        return true;
+        return;
     }
 
     const auto module = ::GetModuleHandleW(SPS::API::kPluginDLL);
     if (!module) {
         logger::error("SPS is unavailable: SchlongPhysicsSwapper.dll is not loaded");
-        return false;
+        return;
     }
 
     const auto getAPI = reinterpret_cast<SPS::API::GetAPIV2Fn>(
         ::GetProcAddress(module, SPS::API::kGetAPIFunctionNameV2));
     if (!getAPI) {
         logger::error("SPS is incompatible: the read-only V2 API export was not found");
-        return false;
+        return;
     }
 
     const auto* candidate = getAPI();
@@ -38,13 +38,13 @@ bool SPSBridge::Connect()
         candidate->size < sizeof(SPS::API::InterfaceV2)) {
         logger::error("SPS is incompatible: expected API V{} and interface size at least {}",
             SPS::API::kVersionV2, sizeof(SPS::API::InterfaceV2));
-        return false;
+        return;
     }
     if (!candidate->GetCapabilities || !candidate->IsActorSupported ||
         !candidate->RequestPhysics || !candidate->ReleasePhysics ||
         !candidate->GetArousal || !candidate->GetErectThreshold) {
         logger::error("SPS is incompatible: required V2 arousal/threshold or physics request functions are missing");
-        return false;
+        return;
     }
 
     const auto capabilities = candidate->GetCapabilities();
@@ -53,7 +53,7 @@ bool SPSBridge::Connect()
         !HasCapability(capabilities, SPS::API::Capability::ErectThresholdReadback) ||
         !candidate->IsActorSupported(SPS::API::kPlayerFormID)) {
         logger::error("SPS rejected integration: required player readback is unavailable");
-        return false;
+        return;
     }
 
     api_ = candidate;
@@ -63,7 +63,6 @@ bool SPSBridge::Connect()
     ConnectV3(module);
     ConnectV4(module);
     ConnectV5(module);
-    return true;
 }
 
 void SPSBridge::ConnectV4(HMODULE module)
@@ -209,13 +208,13 @@ bool SPSBridge::IsSceneControllingPlayer() const
         snapshot.source == SPS::API::ControlSource::Scene;
 }
 
-bool SPSBridge::HoldSMP()
+void SPSBridge::HoldSMP()
 {
     if (smpRequest_ != 0) {
-        return true;
+        return;
     }
     if (!api_ || holdAttempted_) {
-        return false;
+        return;
     }
 
     holdAttempted_ = true;
@@ -229,12 +228,11 @@ bool SPSBridge::HoldSMP()
     if (smpRequest_ == 0) {
         logger::error("SPS rejected the temporary SMP hold request");
         ReleaseRiseHold();
-        return false;
+        return;
     }
 
     logger::info("Requested SPS to hold SMP while configured morphs finish extending; handle {}",
         smpRequest_);
-    return true;
 }
 
 void SPSBridge::ReleaseSMPHold()

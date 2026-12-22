@@ -9,17 +9,10 @@
 
 namespace SPSArousalMorphs {
 class NpcController;
+struct NpcListChange;
 
-// The framework section that holds the control panel.
 inline constexpr auto kMenuSectionName = "SPS Arousal Morphs";
 
-// The in-game menu: one framework entry, "Control panel", with its own page
-// list, top strip and status bar. When SPSArousalMorphs_Menu.ini says
-// Style=classic, the classic pages (ClassicMenu) are registered instead.
-//   src/menu/Panel.cpp      frame, Dashboard, Settings, Help
-//   src/menu/EditPages.cpp  You, NPCs and the editors they share
-//   src/DebugMenu.cpp       game-side actions (add and remove NPCs)
-//
 // Threads: drawing happens on the framework's render thread and only reads
 // copies (settings snapshot, controller and NPC status). Saving, file reads and
 // anything touching the game are queued as SKSE tasks.
@@ -29,12 +22,9 @@ public:
         settings_(settings), controller_(controller), npcs_(npcs), classic_(settings, controller, npcs) {}
 
     void Register();
-    // After a save is loaded or a new game starts: every draft is read again
-    // from the settings, which now include that save's runtime NPCs.
     void RefreshAfterLoad();
 
 private:
-    // The settings the Dashboard saves at once.
     struct QuickValues {
         bool enabled{ false };
         bool smpHold{ true };
@@ -43,20 +33,15 @@ private:
         bool operator==(const QuickValues&) const = default;
     };
 
-    // Edits to one NPC, waiting for Apply. `committed` is the draft as it was
-    // when no control was last held: the state Undo goes back to.
     struct NpcDraft {
         NpcSetting draft;
         NpcSetting committed;
         std::array<char, 128> newMorphName{};
     };
 
-    // ---- Game-side actions (src/DebugMenu.cpp), task thread ----
-    void AddCrosshairNpc();
-    void RemoveNpc(const std::string& key);
+    void AcceptNpcChange(NpcListChange change, bool select);
     void SetNpcMessage(std::string message);
 
-    // ---- Panel frame and simple pages (src/menu/Panel.cpp) ----
     static void __stdcall RenderPanel();
     void DrawPanelFrame();
     void DrawPanel();
@@ -70,8 +55,6 @@ private:
     void DrawAddNpcButton();
     void DrawReloadButton();
     void DrawEmergencyButton(const Settings& saved);
-    // A collapsible card that remembers whether it was open. Draw its content,
-    // then call EndSection, only when this returns true.
     bool BeginSection(Menu::Page owner, const char* title, bool openAtFirst = true, const char* entry = nullptr);
     void EndSection();
     void OpenPage(Menu::Page page);
@@ -85,32 +68,41 @@ private:
     void SavePrefsIfChanged();
     void SetUndo(std::string what, std::function<void()> action);
 
-    // ---- You and NPCs (src/menu/EditPages.cpp) ----
     void SyncDrafts(const Settings& saved);
     void TrackDraftUndo(Menu::Page page);
     void DrawPlayer(const Settings& saved, const LengthStatus& status);
     void DrawNpcs(const Settings& saved);
     void DrawNpcDetail(const NpcSetting& saved, NpcDraft& entry);
-    // Arousal and length bars. `erect` 0 means not known.
     void DrawLiveBars(const char* id, bool arousalKnown, float arousal, float start, float full, float erect,
         bool lengthKnown, float current, float target);
     void DrawTimingSections(Menu::Page owner, float& start, float& full, float& extend, float& retract, float erect);
-    void DrawMorphSection(Menu::Page owner, std::vector<MorphSetting>& morphs, std::array<char, 128>& newName);
+    void DrawBoneSection(GenitalBones& bones);
+    int bonePart_{ 0 };
+    int boneSet_{ 1 };
+    void DrawMorphSection(
+        Menu::Page owner, std::vector<MorphSetting>& morphs, std::array<char, 128>& newName, const NpcSetting* npc);
+    void DrawSliderPicker(const NpcSetting* npc, std::vector<MorphSetting>& morphs);
+    std::optional<std::string> browseKey_;
+    std::string browseFilter_;
     void DrawBulgeSection(Menu::Page owner, BulgeSetting& bulge, const std::vector<MorphSetting>& morphs,
         bool savedEnabled, bool concealed);
     [[nodiscard]] bool PlayerDirty(const Settings& saved) const;
     [[nodiscard]] const NpcSetting* SelectedNpc(const Settings& saved) const;
     [[nodiscard]] bool NpcDirty(const Settings& saved, const std::string& key) const;
+    // Edits one character's settings: `bones` is null for an NPC.
+    using SwitchChange = std::function<void(std::vector<MorphSetting>& morphs, GenitalBones* bones)>;
+    // For the switches that work without Apply. Other unsaved edits stay unsaved.
+    void ApplySwitch(const std::string& npcKey, SwitchChange toDraft, SwitchChange toSaved, std::string action);
+    void SwitchBones(bool on);
+    void SwitchAllMorphs(const std::string& npcKey, bool on);
     void ApplyPlayer();
     void DiscardPlayer(const Settings& saved);
     void ApplyNpc(const std::string& key);
     void DiscardNpc(const Settings& saved, const std::string& key);
 
-    // ---- Presets (src/menu/PresetPage.cpp) ----
     void DrawPresets(const Settings& saved);
     bool DrawPresetChoice(const char* id, std::string& value);
     void RefreshPresetList();
-    // The NPC the Presets page edits, or null for you.
     [[nodiscard]] const NpcSetting* PresetNpc(const Settings& saved) const;
 
     static inline DebugMenu* instance_{ nullptr };
@@ -120,7 +112,7 @@ private:
     NpcController& npcs_;
     ClassicMenu classic_;
     bool registered_{ false };
-    bool classicActive_{ false };  // The style chosen when the game started.
+    bool classicActive_{ false };
 
     // Render thread only.
     std::string version_;
@@ -132,13 +124,13 @@ private:
     bool scaleEditing_{ false };
     std::function<void()> undo_;
     std::string undoWhat_;
-    Settings draft_;            // The You page: timing, morphs and bulge are edited here.
+    Settings draft_;
     Settings committedDraft_;
     std::array<char, 128> newMorphName_{};
     bool draftReady_{ false };
-    std::unordered_map<std::string, NpcDraft> npcDrafts_;  // By NpcSetting::Key().
+    std::unordered_map<std::string, NpcDraft> npcDrafts_;
     std::string selectedNpc_;
-    std::string presetTarget_;  // Empty for you, else an NpcSetting::Key().
+    std::string presetTarget_;
     std::uint64_t presetListGeneration_{ ~0ULL };
     std::vector<Presets::PresetInfo> presetList_;
     std::vector<std::string> presetLabels_;
@@ -154,13 +146,13 @@ private:
     std::optional<QuickValues> quickPending_;
     std::uint64_t quickTicket_{ 0 };
     std::atomic<int> savesPending_{ 0 };
-    std::atomic<bool> draftStale_{ false };     // Read the You draft again.
-    std::atomic<bool> npcDraftsStale_{ false }; // Read every NPC draft again.
+    std::atomic<bool> draftStale_{ false };
+    std::atomic<bool> npcDraftsStale_{ false };
     std::atomic<bool> undoStale_{ false };
     std::atomic<bool> saveFailed_{ false };
     mutable std::mutex sharedLock_;
-    std::vector<std::string> staleNpcKeys_;  // Applied NPCs whose draft is read again.
-    std::string selectNpc_;                  // An NPC just added: show it.
+    std::vector<std::string> staleNpcKeys_;
+    std::string selectNpc_;
     std::string lastAction_;
     std::string npcMessage_;
 };

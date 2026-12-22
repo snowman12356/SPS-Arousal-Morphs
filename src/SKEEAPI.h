@@ -6,6 +6,7 @@ namespace RE {
 class TESObjectREFR;
 class NiAVObject;
 class BSGeometry;
+class NiTransform;
 class NiSkinPartition;
 class NiBinaryExtraData;
 }
@@ -87,5 +88,52 @@ public:
 
     using MorphShapeCallback = void (*)(RE::TESObjectREFR*, RE::NiAVObject*, RE::BSGeometry*, RE::NiSkinPartition*, RE::NiBinaryExtraData*);
     virtual void AddMorphShapeCallback(MorphShapeCallback cb, skee_u64 order = 0) = 0;
+};
+
+// Node overrides, stored per key and multiplied together by RaceMenu.
+class INiTransformInterface : public IPluginInterface {
+public:
+    static constexpr skee_u32 kMinimumPluginVersion = 3;
+
+    struct Position { float x, y, z; };
+    struct Rotation { float heading, attitude, bank; };
+
+    class NodeVisitor {
+    public:
+        virtual bool VisitPosition(const char* node, const char* key, Position& position) = 0;
+        virtual bool VisitRotation(const char* node, const char* key, Rotation& rotation) = 0;
+        virtual bool VisitScale(const char* node, const char* key, float scale) = 0;
+        virtual bool VisitScaleMode(const char* node, const char* key, skee_u32 scaleMode) = 0;
+    };
+
+    virtual bool HasNodeTransformPosition(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual bool HasNodeTransformRotation(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual bool HasNodeTransformScale(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual bool HasNodeTransformScaleMode(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+
+    virtual void AddNodeTransformPosition(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name, Position& position) = 0;
+    virtual void AddNodeTransformRotation(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name, Rotation& rotation) = 0;
+    virtual void AddNodeTransformScale(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name, float scale) = 0;
+    virtual void AddNodeTransformScaleMode(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name, skee_u32 scaleMode) = 0;
+
+    virtual Position GetNodeTransformPosition(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual Rotation GetNodeTransformRotation(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual float GetNodeTransformScale(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual skee_u32 GetNodeTransformScaleMode(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+
+    virtual bool RemoveNodeTransformPosition(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual bool RemoveNodeTransformRotation(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual bool RemoveNodeTransformScale(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual bool RemoveNodeTransformScaleMode(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+
+    virtual bool RemoveNodeTransform(RE::TESObjectREFR* refr, bool firstPerson, bool isFemale, const char* node, const char* name) = 0;
+    virtual void RemoveAllReferenceTransforms(RE::TESObjectREFR* refr) = 0;
+
+    virtual bool GetOverrideNodeTransform(RE::TESObjectREFR* refr, bool firstPerson, bool isFemale, const char* node, const char* name, std::uint16_t key, RE::NiTransform* result) = 0;
+
+    virtual void UpdateNodeAllTransforms(RE::TESObjectREFR* ref) = 0;
+
+    virtual void VisitNodes(RE::TESObjectREFR* refr, bool firstPerson, bool isFemale, NodeVisitor& visitor) = 0;
+    virtual void UpdateNodeTransforms(RE::TESObjectREFR* ref, bool firstPerson, bool isFemale, const char* node) = 0;
 };
 }

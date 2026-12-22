@@ -13,6 +13,10 @@ namespace {
 using namespace std::chrono_literals;
 constexpr auto kTickInterval = 50ms;
 constexpr float kExtensionEpsilon = 0.001F;
+// Every write makes RaceMenu replace the mesh data, and Soft Body Physics then
+// builds its whole body again (about a second, seen as a twitch). Arousal that
+// creeps by a fraction of a point must not cause that every few seconds.
+constexpr float kMinimumMove = 0.05F;
 constexpr float kFullyRetracted = 0.0F;
 constexpr float kFullyExtended = 1.0F;
 constexpr auto kSMPReleaseSettleDelay = 200ms;
@@ -42,6 +46,8 @@ void LengthController::BeginGameSession()
     lastTick_ = std::chrono::steady_clock::now();
     fullyExtendedSince_.reset();
     lastLoggedState_ = LengthState::Disabled;
+    drivesShape_ = false;
+    moving_ = false;
     morphs_.ClearOwnedMorphs();
     npcs_.BeginGameSession();
 
@@ -123,7 +129,7 @@ void LengthController::HandleArousalEvent(float arousal, bool inScene)
         return;
     }
     const auto settings = settings_.Snapshot();
-    if (!settings.enabled || !settings.smpHold || settings.morphs.empty()) {
+    if (!settings.enabled || !settings.smpHold || !drivesShape_) {
         return;
     }
     float erectThreshold = 0.0F;
@@ -273,7 +279,14 @@ void LengthController::Tick(std::uint64_t generation)
     const auto presetMorphs = Presets::MorphsFor(settings.presets, weight_);
     const auto morphs = EffectiveMorphs(
         settings.morphs, presetMorphs, settings.presets.replaceList, settings.bulge, concealed_);
-    if (morphs.empty()) {
+    const auto& bones = settings.bones;
+    const bool hasBones = bones.Active();
+    // A bulge on the outfit needs no physics hold.
+    drivesShape_ = hasBones || std::any_of(morphs.begin(), morphs.end(), [&settings](const MorphSetting& morph) {
+        return morph.enabled && !(settings.bulge.enabled && SameName(morph.name, settings.bulge.name));
+    });
+    if (morphs.empty() && !hasBones) {
+        morphs_.ApplyPlayerBones(bones, currentExtension_, weight_ / 100.0F);
         sps_.ReleaseSMPHold();
         fullyExtendedSince_.reset();
         lastTick_ = std::chrono::steady_clock::now();
@@ -341,13 +354,21 @@ void LengthController::Tick(std::uint64_t generation)
         targetExtension_ = arousalTarget;
     }
 
+    // Rest at the current length until a real step is due. Both ends are always
+    // reached, and a move that has started runs to its target.
+    const float distance = std::abs(targetExtension_ - currentExtension_);
+    const bool toEnd = targetExtension_ <= kFullyRetracted || targetExtension_ >= kFullyExtended;
+    moving_ = distance > kExtensionEpsilon && (moving_ || toEnd || distance >= kMinimumMove);
+    if (!moving_) {
+        targetExtension_ = currentExtension_;
+    }
+
     const bool spsWantsErectPhysics = arousal >= erectThreshold;
     const bool extensionWasIncomplete =
         targetExtension_ < kFullyExtended - kExtensionEpsilon ||
         currentExtension_ < kFullyExtended - kExtensionEpsilon;
-    if (sceneActive || !settings.smpHold || (settings.morphs.empty() && presetMorphs.empty())) {
-        // SPS's scene decision owns physics; never request SMP over it. A bulge
-        // on the outfit needs no physics hold.
+    if (sceneActive || !settings.smpHold || !drivesShape_) {
+        // SPS's scene decision owns physics; never request SMP over it.
         sps_.ReleaseSMPHold();
         fullyExtendedSince_.reset();
     } else if (spsWantsErectPhysics && extensionWasIncomplete) {
@@ -389,6 +410,8 @@ void LengthController::Tick(std::uint64_t generation)
             }
         }
     }
+
+    morphs_.ApplyPlayerBones(bones, currentExtension_, weight_ / 100.0F);
 
     const bool fullyExtended =
         targetExtension_ >= kFullyExtended - kExtensionEpsilon &&
