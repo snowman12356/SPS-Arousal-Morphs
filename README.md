@@ -189,7 +189,8 @@ There are two menus in the same DLL. The installer asks which one you want; you 
 from the control panel's **Settings** page or the classic **Overview** page, and the change takes
 effect after a restart. The choice is stored in `SKSE/Plugins/SPSArousalMorphs_Menu.ini`
 (`[Menu] Style=modern` or `Style=classic`). The steps below describe the control panel; the classic
-pages (Overview, You, NPCs, one page per NPC) hold the same settings.
+pages (Overview, You, NPCs, one page per NPC) use the same INI but cannot edit BodySlide presets,
+bone transforms, the worn slider list, or **Starts at growth** and **Ends at growth**.
 
 Open the SKSE Menu Framework menu and go to **SPS Arousal Morphs → Control panel →
 You**. Each BodySlide slider is its own card: the switch turns that one slider off

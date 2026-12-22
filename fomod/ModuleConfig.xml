@@ -12,15 +12,15 @@
       <optionalFileGroups order="Explicit">
         <group name="Which menu do you want?" type="SelectExactlyOne">
           <plugins order="Explicit">
-            <plugin name="Control panel (new)">
-              <description>One Control panel entry with Dashboard, You, NPCs, Settings and Help pages: live bars, search, undo, a dot and reset button for every changed setting, and Apply / Discard in a bottom bar. NPCs are picked from a list. You can switch to the classic pages later on its Settings page (after a restart).</description>
+            <plugin name="Control panel">
+              <description>One Control panel entry with Dashboard, You, NPCs, Presets, Settings and Help pages: BodySlide presets, bone transforms, live bars, search, undo, a dot and reset button for every changed setting, and Apply / Discard in a bottom bar. NPCs are picked from a list. You can switch to the classic pages later on its Settings page (after a restart).</description>
               <files>
                 <file source="Optional\Menu\Control Panel\SKSE\Plugins\SPSArousalMorphs_Menu.ini" destination="SKSE\Plugins\SPSArousalMorphs_Menu.ini" priority="0" />
               </files>
               <typeDescriptor><type name="Recommended" /></typeDescriptor>
             </plugin>
             <plugin name="Classic pages">
-              <description>The simpler menu of earlier versions: Overview, You and NPCs pages, plus one page per NPC in the menu list. Same settings, same INI. You can switch to the control panel later from the Overview page (after a restart).</description>
+              <description>The simpler menu of earlier versions: Overview, You and NPCs pages, plus one page per NPC in the menu list. It uses the same INI, but BodySlide presets, bone transforms and the worn slider list can only be set up in the control panel. You can switch to the control panel later from the Overview page (after a restart).</description>
               <files>
                 <file source="Optional\Menu\Classic\SKSE\Plugins\SPSArousalMorphs_Menu.ini" destination="SKSE\Plugins\SPSArousalMorphs_Menu.ini" priority="0" />
               </files>
