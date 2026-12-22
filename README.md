@@ -280,3 +280,10 @@ INI. Other RaceMenu morph sources are never cleared.
 - bone freezing
 - direct OSL/SLO/SLA integration
 - arousal or erection calculations independent of SPS
+
+## Licence
+
+GPL-3.0-or-later, with the additional permissions in `EXCEPTIONS`; see `LICENSE`.
+CommonLibSSE-NG, which is built into the DLL, requires this. `NOTICE.md` lists the
+other code used and its licences. Versions up to 1.4.0 were published under the MIT
+licence.

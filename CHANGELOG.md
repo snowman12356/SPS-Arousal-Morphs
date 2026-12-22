@@ -26,6 +26,7 @@
 
 ### Good to know
 
+- The licence is now GPL-3.0-or-later instead of MIT, as CommonLibSSE-NG, which is built into the DLL, requires. `NOTICE.md` has the details.
 - The new features are set up in the control panel. The classic pages keep those settings but cannot edit them.
 - NPCs created during play cannot use presets.
 - Your settings and saves carry over. The INI gets new `[Presets]` and `[Bones]` sections, and `StartAtGrowth`, `EndAtGrowth` and `OverridePresets` on each slider.

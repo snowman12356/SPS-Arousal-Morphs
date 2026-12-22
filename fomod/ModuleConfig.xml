@@ -6,6 +6,8 @@
     <file source="README.md" destination="README.md" priority="0" />
     <file source="CHANGELOG.md" destination="CHANGELOG.md" priority="0" />
     <file source="LICENSE" destination="LICENSE" priority="0" />
+    <file source="EXCEPTIONS" destination="EXCEPTIONS" priority="0" />
+    <file source="NOTICE.md" destination="NOTICE.md" priority="0" />
   </requiredInstallFiles>
   <installSteps order="Explicit">
     <installStep name="Menu style">
